@@ -240,7 +240,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            "ZENO VOICE STUDIO · JARVIS PROFILE",
+                            "ZENO VOICE STUDIO · DEEP CINEMATIC PROFILE",
                             style = MaterialTheme.typography.labelSmall,
                             color = ZenoColors.AccentCyan
                         )
@@ -314,7 +314,7 @@ fun SettingsScreen(
                         Slider(
                             value = settings.voicePitch,
                             onValueChange = { value -> scope.launch { container.preferences.setVoicePitch(value) } },
-                            valueRange = 0.65f..1.25f,
+                            valueRange = 0.60f..1.25f,
                             colors = SliderDefaults.colors(
                                 thumbColor = ZenoColors.AccentCyan,
                                 activeTrackColor = ZenoColors.AccentCyan,
@@ -339,7 +339,7 @@ fun SettingsScreen(
                         Slider(
                             value = settings.voiceRate,
                             onValueChange = { value -> scope.launch { container.preferences.setVoiceRate(value) } },
-                            valueRange = 0.75f..1.25f,
+                            valueRange = 0.70f..1.25f,
                             colors = SliderDefaults.colors(
                                 thumbColor = ZenoColors.AccentCyan,
                                 activeTrackColor = ZenoColors.AccentCyan,

@@ -167,8 +167,8 @@ class WakeWordForegroundService : Service() {
                         releaseWakeLock()
                     }
 
-                    // Suppress self-trigger while ZENO TTS or active recognition is running
-                    if (!allowListen || app.container.tts.isSpeaking.value || recognitionInFlight) {
+                    // Suppress self-trigger while ZENO TTS, overlay, or active recognition is running
+                    if (!allowListen || assistantListening || app.container.tts.isSpeaking.value || recognitionInFlight) {
                         speechFrames = 0
                         delay(250)
                         continue
@@ -342,6 +342,13 @@ class WakeWordForegroundService : Service() {
 
         private val _statusText = MutableStateFlow("Paused")
         val statusText: StateFlow<String> = _statusText.asStateFlow()
+
+        @Volatile
+        private var assistantListening: Boolean = false
+
+        fun setAssistantListening(active: Boolean) {
+            assistantListening = active
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, WakeWordForegroundService::class.java)

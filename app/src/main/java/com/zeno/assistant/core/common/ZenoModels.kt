@@ -50,10 +50,10 @@ enum class VoiceProfile(
     val defaultRate: Float
 ) {
     JARVIS(
-        label = "JARVIS (UK Male)",
-        description = "Deep, calm British male voice · intelligent & cinematic delivery",
-        defaultPitch = 0.86f,
-        defaultRate = 0.94f
+        label = "Shadow (Deep Male)",
+        description = "Deep, mature, mysterious male · calm, slow cinematic delivery with pauses",
+        defaultPitch = 0.72f,
+        defaultRate = 0.84f
     ),
     NATURAL(
         label = "Natural",
@@ -63,9 +63,9 @@ enum class VoiceProfile(
     ),
     CUSTOM(
         label = "Custom",
-        description = "Tune pitch, pace, and British voice manually",
-        defaultPitch = 0.88f,
-        defaultRate = 0.95f
+        description = "Tune pitch, pace, and locked male voice manually",
+        defaultPitch = 0.75f,
+        defaultRate = 0.86f
     )
 }
 

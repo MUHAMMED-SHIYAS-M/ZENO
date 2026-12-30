@@ -16,11 +16,12 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Android TTS provider tuned with a JARVIS-inspired British English male voice selector.
+ * Android TTS provider tuned for a deep, mature, mysterious, close-mic cinematic male voice.
  *
- * Automatically ranks installed en-GB voices (preferring male, high-quality, offline voices),
- * applies calm cinematic pitch/rate tuning, and cleanly switches to ml-IN whenever a response
- * contains Malayalam script.
+ * - Locks a single consistent deep male voice across every utterance (prefers British/deep US male).
+ * - Applies low resonant pitch (0.72f default) and measured slightly slow pacing (0.84f default).
+ * - Shapes punctuation for subtle dramatic pauses without theatrical exaggeration.
+ * - Automatically switches to ml-IN whenever a response contains Malayalam script.
  */
 class AndroidTtsProvider(context: Context) : TtsProvider {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -28,6 +29,7 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
     private var tts: TextToSpeech? = null
     private val callbacks = mutableMapOf<String, () -> Unit>()
     private var rawVoices: List<Voice> = emptyList()
+    private var lockedEnglishVoiceName: String? = null
 
     private val _isSpeaking = MutableStateFlow(false)
     override val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -86,16 +88,20 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
             voice.locale.language.equals("ml", ignoreCase = true) && !voice.isNetworkConnectionRequired
         }
 
-        val britishRanked = voices
-            .filter { isBritishLocale(it.locale) }
-            .sortedByDescending { scoreBritishMaleVoice(it) }
+        val englishRanked = voices
+            .filter { it.locale.language.equals("en", ignoreCase = true) }
+            .sortedByDescending { scoreDeepMaleVoice(it) }
 
-        _hasBritishVoice.value = britishRanked.isNotEmpty()
-        _availableBritishVoices.value = britishRanked.mapIndexed { idx, v ->
+        val britishExists = englishRanked.any { isBritishLocale(it.locale) }
+        _hasBritishVoice.value = britishExists
+
+        _availableBritishVoices.value = englishRanked.take(12).mapIndexed { idx, v ->
             val likelyMale = isLikelyMaleVoice(v)
             val offline = !v.isNetworkConnectionRequired
+            val region = v.locale.country.uppercase(Locale.ROOT).ifBlank { "EN" }
             val tag = buildString {
-                if (likelyMale) append("Male") else append("Voice")
+                append(region)
+                if (likelyMale) append(" · Male") else append(" · Voice")
                 if (offline) append(" · Offline") else append(" · Online")
                 if (v.quality >= Voice.QUALITY_HIGH) append(" · HD")
             }
@@ -105,18 +111,19 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
                 localeTag = v.locale.toLanguageTag(),
                 isOffline = offline,
                 isLikelyMale = likelyMale,
-                qualityScore = scoreBritishMaleVoice(v)
+                qualityScore = scoreDeepMaleVoice(v)
             )
         }
 
-        val best = britishRanked.firstOrNull()
+        // Lock the single highest-ranked deep male voice for consistency across every response
+        val best = englishRanked.firstOrNull()
+        lockedEnglishVoiceName = best?.name
         _activeVoiceLabel.value = if (best != null) {
-            val idx = britishRanked.indexOf(best) + 1
             val offlineSuffix = if (!best.isNetworkConnectionRequired) "Offline" else "Online"
-            val gender = if (isLikelyMaleVoice(best)) "Male" else "Voice"
-            "en-GB · ${friendlyVoiceName(best.name, idx)} ($gender, $offlineSuffix)"
+            val gender = if (isLikelyMaleVoice(best)) "Deep Male" else "Voice"
+            "${best.locale.toLanguageTag()} · ${friendlyVoiceName(best.name, 1)} ($gender, $offlineSuffix)"
         } else {
-            "No en-GB voice pack installed — using system default with JARVIS tuning"
+            "System default voice with deep cinematic tuning"
         }
     }
 
@@ -139,13 +146,13 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
             if (speakMalayalam) {
                 val mlResult = engine.setLanguage(Locale.forLanguageTag("ml-IN"))
                 if (mlResult == TextToSpeech.LANG_MISSING_DATA || mlResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    applyEnglishVoice(engine, config)
+                    applyLockedMaleVoice(engine, config)
                 } else {
-                    engine.setPitch(config.pitch.coerceIn(0.85f, 1.15f))
-                    engine.setSpeechRate(config.rate.coerceIn(0.85f, 1.1f))
+                    engine.setPitch(config.pitch.coerceIn(0.80f, 1.15f))
+                    engine.setSpeechRate(config.rate.coerceIn(0.80f, 1.1f))
                 }
             } else {
-                applyEnglishVoice(engine, config)
+                applyLockedMaleVoice(engine, config)
             }
 
             val id = UUID.randomUUID().toString()
@@ -154,44 +161,35 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
         }
     }
 
-    private fun applyEnglishVoice(engine: TextToSpeech, config: TtsSpeechConfig) {
+    private fun applyLockedMaleVoice(engine: TextToSpeech, config: TtsSpeechConfig) {
         if (rawVoices.isEmpty()) refreshVoices()
 
-        val selected: Voice? = if (config.profile == VoiceProfile.JARVIS || config.profile == VoiceProfile.CUSTOM) {
-            val explicit = config.preferredVoiceName
-                .takeIf { it.isNotBlank() }
-                ?.let { wanted -> rawVoices.firstOrNull { it.name == wanted } }
-
-            explicit ?: rawVoices
-                .filter { isBritishLocale(it.locale) }
-                .maxByOrNull { scoreBritishMaleVoice(it) }
-                ?: rawVoices
-                    .filter { it.locale.language.equals("en", ignoreCase = true) && isLikelyMaleVoice(it) }
-                    .maxByOrNull { it.quality }
-        } else {
-            config.preferredVoiceName
-                .takeIf { it.isNotBlank() }
-                ?.let { wanted -> rawVoices.firstOrNull { it.name == wanted } }
-        }
+        // Always keep one consistent voice across all utterances
+        val chosenName = config.preferredVoiceName.takeIf { it.isNotBlank() } ?: lockedEnglishVoiceName
+        val selected: Voice? = chosenName?.let { wanted ->
+            rawVoices.firstOrNull { it.name == wanted }
+        } ?: rawVoices
+            .filter { it.locale.language.equals("en", ignoreCase = true) }
+            .maxByOrNull { scoreDeepMaleVoice(it) }
 
         if (selected != null) {
+            lockedEnglishVoiceName = selected.name
             engine.voice = selected
-            _activeVoiceLabel.value = "${selected.locale.toLanguageTag()} · ${friendlyVoiceName(selected.name, 1)}"
+            _activeVoiceLabel.value = "${selected.locale.toLanguageTag()} · ${friendlyVoiceName(selected.name, 1)} (Locked)"
         } else {
-            val targetLocale = if (config.profile == VoiceProfile.JARVIS) Locale.UK else Locale.forLanguageTag(config.localeTag)
-            val result = engine.setLanguage(targetLocale)
+            val result = engine.setLanguage(Locale.UK)
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.forLanguageTag("en-IN"))
+                engine.setLanguage(Locale.US)
             }
         }
 
-        // Apply calm, deep, natural JARVIS pitch & pacing
-        engine.setPitch(config.pitch.coerceIn(0.65f, 1.25f))
-        engine.setSpeechRate(config.rate.coerceIn(0.75f, 1.25f))
+        // Deep, mature, calm, slightly slow cinematic delivery
+        engine.setPitch(config.pitch.coerceIn(0.60f, 1.25f))
+        engine.setSpeechRate(config.rate.coerceIn(0.70f, 1.25f))
     }
 
     /**
-     * Shapes text slightly for calm, intelligent, slightly cinematic spoken delivery.
+     * Shapes text for calm, mysterious, close-mic delivery with deliberate dramatic pauses.
      */
     private fun formatForDelivery(raw: String, profile: VoiceProfile): String {
         var clean = raw
@@ -201,10 +199,12 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
             .take(550)
 
         if (profile == VoiceProfile.JARVIS) {
-            // Subtle breathing pause after salutations / acknowledgements
             clean = clean
+                .replace(Regex("—"), "... ")
+                .replace(Regex(";\\s*"), "... ")
                 .replace(Regex("^(Good (?:morning|afternoon|evening))\\.?\\s+"), "$1... ")
-                .replace(Regex("^(Done|Understood|Certainly|Confirmed)\\.?\\s+"), "$1. ")
+                .replace(Regex("^(Understood|Done|Certainly|Confirmed|At your service)\\.?\\s+"), "$1... ")
+                .replace(Regex("\\.\\s+"), "... ")
         }
         return clean
     }
@@ -214,31 +214,38 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
             (locale.country.equals("GB", ignoreCase = true) || locale.country.equals("UK", ignoreCase = true))
 
     /**
-     * Heuristic ranking for known Google & Samsung British English male TTS voices.
+     * Prioritizes deep, mature, resonant male English voices (UK first, then deep US/AU male).
      */
-    private fun scoreBritishMaleVoice(voice: Voice): Int {
+    private fun scoreDeepMaleVoice(voice: Voice): Int {
         var score = 0
         val name = voice.name.lowercase(Locale.ROOT)
         val features = voice.features?.map { it.lowercase(Locale.ROOT) }.orEmpty()
 
-        if (isBritishLocale(voice.locale)) score += 100
-        if (isLikelyMaleVoice(voice)) score += 60
-        if (isLikelyFemaleVoice(voice)) score -= 45
+        if (isLikelyMaleVoice(voice)) score += 90
+        if (isLikelyFemaleVoice(voice)) score -= 80
 
-        // Well-known natural British male Google TTS voice codes
+        if (isBritishLocale(voice.locale)) score += 55
+        else if (voice.locale.country.equals("US", ignoreCase = true)) score += 45
+        else if (voice.locale.country.equals("AU", ignoreCase = true)) score += 35
+
+        // Known deepest mature Google TTS male voices
         when {
-            name.contains("en-gb-x-gbd") -> score += 35 // Classic deep UK male
-            name.contains("en-gb-x-rjs") -> score += 30 // Crisp UK male
-            name.contains("en-gb-x-gbb") -> score += 28 // Calm UK male
-            name.contains("en-gb-x-fis") -> score += 20
+            name.contains("en-gb-x-gbd") -> score += 45 // Deepest British male
+            name.contains("en-us-x-tpd") -> score += 42 // Deep calm US male
+            name.contains("en-us-x-iol") -> score += 40 // Mature resonant male
+            name.contains("en-gb-x-rjs") -> score += 36 // Crisp confident UK male
+            name.contains("en-gb-x-gbb") -> score += 34 // Calm UK male
+            name.contains("en-us-x-iom") -> score += 32 // Warm deep male
+            name.contains("en-us-x-iob") -> score += 28
+            name.contains("en-gb-x-fis") -> score += 22
         }
 
-        if (!voice.isNetworkConnectionRequired) score += 25 // Fast + offline
-        if (features.any { it.contains("neural") || it.contains("wavenet") }) score += 20
+        if (!voice.isNetworkConnectionRequired) score += 25
+        if (features.any { it.contains("neural") || it.contains("wavenet") }) score += 22
 
         score += when {
             voice.quality >= Voice.QUALITY_VERY_HIGH -> 30
-            voice.quality >= Voice.QUALITY_HIGH -> 20
+            voice.quality >= Voice.QUALITY_HIGH -> 22
             voice.quality >= Voice.QUALITY_NORMAL -> 10
             else -> 0
         }
@@ -248,8 +255,8 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
     private fun isLikelyMaleVoice(voice: Voice): Boolean {
         val name = voice.name.lowercase(Locale.ROOT)
         val maleHints = listOf(
-            "male", "man", "gbd", "rjs", "gbb", "en-gb-x-gbd", "en-gb-x-rjs",
-            "daniel", "arthur", "oliver", "george", "harry", "james", "charlie",
+            "male", "man", "gbd", "rjs", "gbb", "tpd", "iol", "iom", "iob", "sfg-m",
+            "daniel", "arthur", "oliver", "george", "harry", "james", "charlie", "marcus",
             "c03", "c04", "m00", "m01", "b00", "d00"
         )
         return maleHints.any { name.contains(it) } && !name.contains("female")
@@ -258,7 +265,7 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
     private fun isLikelyFemaleVoice(voice: Voice): Boolean {
         val name = voice.name.lowercase(Locale.ROOT)
         val femaleHints = listOf(
-            "female", "woman", "gba", "gbc", "gbg", "sfg",
+            "female", "woman", "gba", "gbc", "gbg", "tpc", "tpf", "iog", "sfg",
             "serena", "kate", "amy", "emma", "libby", "sonia", "martha", "f00", "f01"
         )
         return femaleHints.any { name.contains(it) }
@@ -267,16 +274,17 @@ class AndroidTtsProvider(context: Context) : TtsProvider {
     private fun friendlyVoiceName(rawName: String, index: Int): String {
         val lower = rawName.lowercase(Locale.ROOT)
         return when {
-            lower.contains("gbd") -> "British Male I (Deep)"
-            lower.contains("rjs") -> "British Male II (Crisp)"
-            lower.contains("gbb") -> "British Male III (Calm)"
+            lower.contains("gbd") -> "Shadow UK Male I"
+            lower.contains("tpd") -> "Deep Baritone US"
+            lower.contains("iol") -> "Mature Male US"
+            lower.contains("rjs") -> "Crisp UK Male II"
+            lower.contains("gbb") -> "Calm UK Male III"
+            lower.contains("iom") -> "Warm Male US"
             lower.contains("gba") -> "British A"
             lower.contains("gbc") -> "British C"
             lower.contains("gbg") -> "British G"
-            lower.contains("fis") -> "British Studio"
-            lower.contains("samsung") -> "Samsung UK #$index"
             else -> rawName
-                .replace("en-gb-x-", "UK ")
+                .replace(Regex("en-[a-z]{2}-x-"), "")
                 .replace("-local", "")
                 .replace("-network", "")
                 .uppercase(Locale.ROOT)

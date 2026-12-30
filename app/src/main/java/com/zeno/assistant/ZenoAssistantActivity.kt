@@ -4,8 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,7 +28,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -38,19 +43,26 @@ import com.zeno.assistant.core.designsystem.ConfirmationCard
 import com.zeno.assistant.core.designsystem.GlassCard
 import com.zeno.assistant.core.designsystem.StatusPill
 import com.zeno.assistant.core.designsystem.ZenoColors
+import com.zeno.assistant.core.designsystem.ZenoNeuralOrb
 import com.zeno.assistant.core.designsystem.ZenoTheme
-import com.zeno.assistant.core.designsystem.ZenoWebGlOrb
+import kotlinx.coroutines.delay
 
 /**
  * Translucent bottom-of-screen AI globe overlay triggered by:
  * - Long-press Power / Side Button (when ZENO is set as Default Digital Assistant)
- * - Corner swipe gesture / Quick Settings Tile / Lock screen assist
+ * - Corner swipe gesture / Quick Settings Tile / "Hey ZENO" wake word
+ *
+ * Uses native Compose ZenoNeuralOrb (always visible on frame 1 over translucent windows)
+ * and waits for real window focus before engaging the microphone so Android never blocks capture.
  */
 class ZenoAssistantActivity : ComponentActivity() {
+    private var hasWindowFocusState = mutableStateOf(false)
+    private var autoListenPending = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as ZenoApp).container
-        val autoListen = intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true
+        autoListenPending = intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true
 
         setContent {
             ZenoTheme {
@@ -59,45 +71,73 @@ class ZenoAssistantActivity : ComponentActivity() {
                 val transcript by container.session.liveTranscript.collectAsState()
                 val lastResponse by container.session.lastResponse.collectAsState()
                 val pending by container.session.pendingConfirmation.collectAsState()
+                val hasFocus by remember { hasWindowFocusState }
+                var autoStarted by remember { mutableStateOf(false) }
 
-                LaunchedEffect(Unit) {
-                    if (autoListen && ContextCompat.checkSelfPermission(
-                            this@ZenoAssistantActivity,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                    ) {
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
                         container.session.startListening()
                     }
                 }
 
+                // Fallback Android system voice picker (guarantees voice works on every Samsung ROM)
+                val systemVoiceLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    val text = matches?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        container.session.submitCommand(text, fromVoice = true)
+                    }
+                }
+
+                // Wait for foreground window focus before starting mic so Android 12–16 permits capture
+                LaunchedEffect(hasFocus) {
+                    if (hasFocus && autoListenPending && !autoStarted) {
+                        autoStarted = true
+                        autoListenPending = false
+                        delay(220)
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@ZenoAssistantActivity,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            container.session.startListening()
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                }
+
                 val stateLabel = when (orbState) {
-                    ZenoOrbState.LISTENING -> "LISTENING"
-                    ZenoOrbState.THINKING -> "THINKING"
-                    ZenoOrbState.EXECUTING -> "EXECUTING"
-                    ZenoOrbState.SPEAKING -> "SPEAKING"
+                    ZenoOrbState.LISTENING -> "LISTENING…"
+                    ZenoOrbState.THINKING -> "THINKING…"
+                    ZenoOrbState.EXECUTING -> "EXECUTING…"
+                    ZenoOrbState.SPEAKING -> "SPEAKING…"
                     ZenoOrbState.OFFLINE -> "OFFLINE · LOCAL"
-                    ZenoOrbState.ERROR -> "TAP GLOBE TO RETRY"
+                    ZenoOrbState.ERROR -> "TAP ORB TO RETRY"
                     else -> "ZENO READY"
                 }
 
                 val stateColor = when (orbState) {
                     ZenoOrbState.LISTENING -> ZenoColors.AccentCyan
                     ZenoOrbState.SPEAKING -> ZenoColors.StatusLocal
-                    ZenoOrbState.THINKING, ZenoOrbState.EXECUTING -> ZenoColors.StatusCloud
+                    ZenoOrbState.THINKING, ZenoOrbState.EXECUTING -> ZenoColors.AccentViolet
                     ZenoOrbState.ERROR -> ZenoColors.StatusDanger
                     else -> ZenoColors.AccentCyan
                 }
 
-                // Bottom-anchored luminous fade keeping the user's current app visible above
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.42f to Color(0x55000000),
-                                0.72f to Color(0xCC020612),
-                                1.0f to Color(0xF5000000)
+                                0.36f to Color(0x55000000),
+                                0.68f to Color(0xD8030510),
+                                1.0f to Color(0xFA000000)
                             )
                         )
                         .clickable(
@@ -131,8 +171,8 @@ class ZenoAssistantActivity : ComponentActivity() {
                             GlassCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp),
-                                borderColor = stateColor.copy(alpha = 0.4f),
-                                containerColor = Color(0xC0081226),
+                                borderColor = stateColor.copy(alpha = 0.45f),
+                                containerColor = Color(0xCC080C1E),
                                 contentPadding = 14.dp
                             ) {
                                 Column(
@@ -144,7 +184,7 @@ class ZenoAssistantActivity : ComponentActivity() {
                                         Text(
                                             text = "“$transcript”",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = ZenoColors.AccentCyan,
+                                            color = ZenoColors.GlowIce,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -156,17 +196,29 @@ class ZenoAssistantActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
                         StatusPill(label = stateLabel, dotColor = stateColor)
 
-                        // Floating 3D WebGL neural AI globe anchored at bottom center
-                        ZenoWebGlOrb(
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Always-visible native 3D neural AI orb anchored at bottom center
+                        ZenoNeuralOrb(
                             state = orbState,
                             audioLevel = audioLevel,
-                            onClick = { container.session.toggleListening() },
-                            size = 240.dp
+                            onClick = {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    this@ZenoAssistantActivity,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    container.session.toggleListening()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            size = 248.dp
                         )
 
                         Row(
@@ -179,6 +231,15 @@ class ZenoAssistantActivity : ComponentActivity() {
                             }) {
                                 Text("Open ZENO", color = ZenoColors.AccentCyan)
                             }
+                            TextButton(onClick = {
+                                val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ZENO")
+                                }
+                                runCatching { systemVoiceLauncher.launch(voiceIntent) }
+                            }) {
+                                Text("System Mic", color = ZenoColors.AccentMagenta)
+                            }
                             TextButton(onClick = { finish() }) {
                                 Text("Dismiss", color = ZenoColors.TextSecondary)
                             }
@@ -187,6 +248,22 @@ class ZenoAssistantActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        autoListenPending = intent.getBooleanExtra(EXTRA_AUTO_LISTEN, true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        hasWindowFocusState.value = hasFocus
+    }
+
+    override fun onDestroy() {
+        (application as? ZenoApp)?.container?.stt?.stopListening()
+        super.onDestroy()
     }
 
     companion object {

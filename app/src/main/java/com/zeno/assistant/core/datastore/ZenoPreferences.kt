@@ -92,8 +92,8 @@ class ZenoPreferences(private val context: Context) {
             powerProfile = enumOrDefault(prefs[Keys.POWER_PROFILE], PowerProfile.BALANCED),
             languageMode = enumOrDefault(prefs[Keys.LANGUAGE_MODE], LanguageMode.AUTO),
             voiceProfile = enumOrDefault(prefs[Keys.VOICE_PROFILE], VoiceProfile.JARVIS),
-            voicePitch = (prefs[Keys.VOICE_PITCH] ?: VoiceProfile.JARVIS.defaultPitch).coerceIn(0.65f, 1.25f),
-            voiceRate = (prefs[Keys.VOICE_RATE] ?: VoiceProfile.JARVIS.defaultRate).coerceIn(0.75f, 1.25f),
+            voicePitch = (prefs[Keys.VOICE_PITCH] ?: VoiceProfile.JARVIS.defaultPitch).coerceIn(0.60f, 1.25f),
+            voiceRate = (prefs[Keys.VOICE_RATE] ?: VoiceProfile.JARVIS.defaultRate).coerceIn(0.70f, 1.25f),
             preferredTtsVoiceName = prefs[Keys.PREFERRED_TTS_VOICE].orEmpty(),
             geminiModel = prefs[Keys.GEMINI_MODEL].orEmpty().ifBlank { "gemini-2.5-flash" },
             hasGeminiKey = !prefs[Keys.GEMINI_API_KEY_ENC].isNullOrBlank(),
@@ -157,14 +157,14 @@ class ZenoPreferences(private val context: Context) {
 
     suspend fun setVoicePitch(pitch: Float) {
         context.zenoDataStore.edit { prefs ->
-            prefs[Keys.VOICE_PITCH] = pitch.coerceIn(0.65f, 1.25f)
+            prefs[Keys.VOICE_PITCH] = pitch.coerceIn(0.60f, 1.25f)
             prefs[Keys.VOICE_PROFILE] = VoiceProfile.CUSTOM.name
         }
     }
 
     suspend fun setVoiceRate(rate: Float) {
         context.zenoDataStore.edit { prefs ->
-            prefs[Keys.VOICE_RATE] = rate.coerceIn(0.75f, 1.25f)
+            prefs[Keys.VOICE_RATE] = rate.coerceIn(0.70f, 1.25f)
             prefs[Keys.VOICE_PROFILE] = VoiceProfile.CUSTOM.name
         }
     }
