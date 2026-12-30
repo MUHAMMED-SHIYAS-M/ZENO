@@ -20,6 +20,7 @@ import com.zeno.assistant.core.voice.SttEvent
 import com.zeno.assistant.core.voice.SttProvider
 import com.zeno.assistant.core.voice.TtsProvider
 import com.zeno.assistant.core.voice.TtsSpeechConfig
+import com.zeno.assistant.core.voice.WakeWordForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -116,8 +117,16 @@ class ZenoSessionController(
     }
 
     fun submitCommand(text: String, fromVoice: Boolean = false) {
-        val cleaned = text.trim()
-        if (cleaned.isEmpty()) return
+        val raw = text.trim()
+        if (raw.isEmpty()) return
+
+        // Handle "Hey ZENO" alone or as a command prefix (e.g. "Hey ZENO open YouTube")
+        if (WakeWordForegroundService.isWakeOnly(raw)) {
+            _lastResponse.value = "I'm listening."
+            speakIfEnabled("I'm listening.", "en-GB", shouldSpeak = fromVoice, allowFollowUp = true)
+            return
+        }
+        val cleaned = WakeWordForegroundService.stripWakePrefix(raw).ifBlank { raw }
 
         scope.launch {
             val settings = preferences.getSnapshot()

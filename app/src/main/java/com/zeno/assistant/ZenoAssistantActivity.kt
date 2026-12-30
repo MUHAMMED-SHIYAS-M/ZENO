@@ -58,11 +58,14 @@ import kotlinx.coroutines.delay
 class ZenoAssistantActivity : ComponentActivity() {
     private var hasWindowFocusState = mutableStateOf(false)
     private var autoListenPending = false
+    private var initialCommandPending: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as ZenoApp).container
-        autoListenPending = intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true
+        initialCommandPending = intent?.getStringExtra(EXTRA_INITIAL_COMMAND)?.takeIf { it.isNotBlank() }
+        autoListenPending = (intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, true) ?: true) &&
+            initialCommandPending == null
 
         setContent {
             ZenoTheme {
@@ -93,12 +96,20 @@ class ZenoAssistantActivity : ComponentActivity() {
                     }
                 }
 
-                // Wait for foreground window focus before starting mic so Android 12–16 permits capture
-                LaunchedEffect(hasFocus) {
+                // Execute inline wake-word command OR wait for window focus before starting mic
+                LaunchedEffect(hasFocus, initialCommandPending) {
+                    val cmd = initialCommandPending
+                    if (!cmd.isNullOrBlank()) {
+                        initialCommandPending = null
+                        container.session.submitCommand(cmd, fromVoice = true)
+                        return@LaunchedEffect
+                    }
                     if (hasFocus && autoListenPending && !autoStarted) {
                         autoStarted = true
                         autoListenPending = false
-                        delay(220)
+                        // Give Android audio HAL time to finish releasing WakeWord's AudioRecord
+                        com.zeno.assistant.core.voice.WakeWordForegroundService.setAssistantListening(true)
+                        delay(350)
                         val granted = ContextCompat.checkSelfPermission(
                             this@ZenoAssistantActivity,
                             Manifest.permission.RECORD_AUDIO
@@ -253,7 +264,8 @@ class ZenoAssistantActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        autoListenPending = intent.getBooleanExtra(EXTRA_AUTO_LISTEN, true)
+        initialCommandPending = intent.getStringExtra(EXTRA_INITIAL_COMMAND)?.takeIf { it.isNotBlank() }
+        autoListenPending = intent.getBooleanExtra(EXTRA_AUTO_LISTEN, true) && initialCommandPending == null
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -263,10 +275,12 @@ class ZenoAssistantActivity : ComponentActivity() {
 
     override fun onDestroy() {
         (application as? ZenoApp)?.container?.stt?.stopListening()
+        com.zeno.assistant.core.voice.WakeWordForegroundService.setAssistantListening(false)
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
+        const val EXTRA_INITIAL_COMMAND = "extra_initial_command"
     }
 }

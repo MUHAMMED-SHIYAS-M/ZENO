@@ -42,14 +42,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
 /**
- * Phase 4: Hands-free "Hey ZENO" Foreground Service.
+ * Phase 4: Hands-free "Hey ZENO" Foreground Service (hardened for Samsung One UI).
  *
- * Uses a low-CPU 16 kHz PCM RMS Voice Activity Detection (VAD) gate so audio is only
- * checked when real speech energy is present, respects TTS playback (echo suppression),
- * and honors the user's Smart Power Profile:
- * - BALANCED: pauses while screen is off (unless charging)
- * - ALWAYS_ON: holds a partial wake lock for screen-off listening (requires One UI unrestricted battery)
- * - MANUAL: service stays stopped
+ * CRITICAL FIX (v0.9.0): Always STOPS & RELEASES AudioRecord completely before handing
+ * control to SpeechRecognizer (or while the Assistant overlay is listening / TTS is speaking)
+ * so two mic clients NEVER collide and cause "Didn't catch that" or Speech error (11).
  */
 class WakeWordForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,8 +54,9 @@ class WakeWordForegroundService : Service() {
     private var vadJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var isScreenOn = true
-    private var recognitionInFlight = false
-    private var lastTriggerMs = 0L
+    @Volatile private var recognitionInFlight = false
+    @Volatile private var lastCheckEndedMs = 0L
+    @Volatile private var lastTriggerMs = 0L
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -88,7 +86,7 @@ class WakeWordForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_TRIGGER_NOW -> {
-                launchAssistantOverlay()
+                launchAssistantOverlay(initialCommand = null)
                 return START_STICKY
             }
         }
@@ -110,6 +108,36 @@ class WakeWordForegroundService : Service() {
         return START_STICKY
     }
 
+    private fun openAudioRecord(sampleRate: Int, minBuf: Int): AudioRecord? {
+        return try {
+            val rec = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf
+            )
+            if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                rec.startRecording()
+                rec
+            } else {
+                rec.release()
+                null
+            }
+        } catch (_: SecurityException) {
+            _statusText.value = "Microphone permission required"
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun releaseAudioRecord(rec: AudioRecord?) {
+        if (rec == null) return
+        runCatching { rec.stop() }
+        runCatching { rec.release() }
+    }
+
     private fun startVadLoop() {
         vadJob?.cancel()
         vadJob = serviceScope.launch {
@@ -120,39 +148,19 @@ class WakeWordForegroundService : Service() {
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(3200)
+            val buffer = ShortArray(1600) // ~100ms frame
 
             var audioRecord: AudioRecord? = null
-            try {
-                audioRecord = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf
-                )
-            } catch (_: SecurityException) {
-                _statusText.value = "Microphone permission required"
-                stopSelf()
-                return@launch
-            }
-
-            if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                _statusText.value = "Microphone busy or unavailable"
-                audioRecord.release()
-                stopSelf()
-                return@launch
-            }
-
-            val buffer = ShortArray(1600) // ~100ms frame
-            audioRecord.startRecording()
+            var speechFrames = 0
 
             try {
-                var speechFrames = 0
                 while (isActive) {
                     val settings = app.container.preferences.getSnapshot()
                     if (settings.powerProfile == PowerProfile.MANUAL) {
-                        _statusText.value = "Paused (Manual power profile)"
+                        releaseAudioRecord(audioRecord)
+                        audioRecord = null
                         releaseWakeLock()
+                        _statusText.value = "Paused (Manual power profile)"
                         delay(800)
                         continue
                     }
@@ -167,16 +175,36 @@ class WakeWordForegroundService : Service() {
                         releaseWakeLock()
                     }
 
-                    // Suppress self-trigger while ZENO TTS, overlay, or active recognition is running
-                    if (!allowListen || assistantListening || app.container.tts.isSpeaking.value || recognitionInFlight) {
+                    val coolingDown = System.currentTimeMillis() - lastCheckEndedMs < 900L
+                    val mustYieldMic = !allowListen ||
+                        assistantListening ||
+                        app.container.tts.isSpeaking.value ||
+                        recognitionInFlight ||
+                        coolingDown
+
+                    if (mustYieldMic) {
+                        // CRITICAL: Completely release AudioRecord so SpeechRecognizer gets exclusive mic!
+                        if (audioRecord != null) {
+                            releaseAudioRecord(audioRecord)
+                            audioRecord = null
+                        }
                         speechFrames = 0
                         delay(250)
                         continue
                     }
 
+                    // Re-open AudioRecord only when free to monitor ambient voice energy
+                    if (audioRecord == null) {
+                        audioRecord = openAudioRecord(sampleRate, minBuf)
+                        if (audioRecord == null) {
+                            delay(1000)
+                            continue
+                        }
+                    }
+
                     val read = audioRecord.read(buffer, 0, buffer.size)
                     if (read <= 0) {
-                        delay(100)
+                        delay(80)
                         continue
                     }
 
@@ -186,12 +214,16 @@ class WakeWordForegroundService : Service() {
                         sumSq += s * s
                     }
                     val rms = sqrt(sumSq / read)
-                    val threshold = 1800.0 - (settings.wakeWordSensitivity * 1100.0)
+                    val threshold = 1500.0 - (settings.wakeWordSensitivity * 950.0)
 
                     if (rms > threshold) {
                         speechFrames++
-                        if (speechFrames >= 3 && System.currentTimeMillis() - lastTriggerMs > 3500L) {
+                        if (speechFrames >= 2 && System.currentTimeMillis() - lastTriggerMs > 3000L) {
                             speechFrames = 0
+                            // Release mic BEFORE calling SpeechRecognizer!
+                            releaseAudioRecord(audioRecord)
+                            audioRecord = null
+                            delay(120)
                             verifyWakePhrase(app)
                         }
                     } else {
@@ -199,8 +231,7 @@ class WakeWordForegroundService : Service() {
                     }
                 }
             } finally {
-                runCatching { audioRecord.stop() }
-                runCatching { audioRecord.release() }
+                releaseAudioRecord(audioRecord)
                 releaseWakeLock()
             }
         }
@@ -213,20 +244,24 @@ class WakeWordForegroundService : Service() {
             app.container.stt.startListening("en-IN") { event ->
                 when (event) {
                     is SttEvent.Final -> {
-                        val heard = event.text.lowercase()
-                        val matched = WAKE_PHRASES.any { heard.contains(it) }
-                        if (matched) {
+                        val raw = event.text.trim()
+                        val heard = raw.lowercase()
+                        val matchedPhrase = WAKE_PHRASES.firstOrNull { heard.contains(it) }
+                        if (matchedPhrase != null) {
                             lastTriggerMs = System.currentTimeMillis()
                             _statusText.value = "Wake phrase detected!"
                             vibrateAck()
-                            launchAssistantOverlay()
+                            val remainder = stripWakePrefix(raw)
+                            launchAssistantOverlay(initialCommand = remainder.takeIf { it.length >= 2 })
                         } else {
                             _statusText.value = "Active · Waiting for \"Hey ZENO\""
                         }
+                        lastCheckEndedMs = System.currentTimeMillis()
                         recognitionInFlight = false
                     }
                     is SttEvent.Error, SttEvent.Stopped -> {
                         _statusText.value = "Active · Waiting for \"Hey ZENO\""
+                        lastCheckEndedMs = System.currentTimeMillis()
                         recognitionInFlight = false
                     }
                     else -> Unit
@@ -249,10 +284,15 @@ class WakeWordForegroundService : Service() {
         }
     }
 
-    private fun launchAssistantOverlay() {
+    private fun launchAssistantOverlay(initialCommand: String?) {
         val intent = Intent(this, ZenoAssistantActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(ZenoAssistantActivity.EXTRA_AUTO_LISTEN, true)
+            if (!initialCommand.isNullOrBlank()) {
+                putExtra(ZenoAssistantActivity.EXTRA_INITIAL_COMMAND, initialCommand)
+                putExtra(ZenoAssistantActivity.EXTRA_AUTO_LISTEN, false)
+            } else {
+                putExtra(ZenoAssistantActivity.EXTRA_AUTO_LISTEN, true)
+            }
         }
         runCatching { startActivity(intent) }
     }
@@ -262,7 +302,7 @@ class WakeWordForegroundService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeno:wakeword").apply {
             setReferenceCounted(false)
-            acquire(15 * 60 * 1000L) // Safety cap: re-acquired dynamically while active
+            acquire(15 * 60 * 1000L)
         }
     }
 
@@ -333,9 +373,27 @@ class WakeWordForegroundService : Service() {
         const val ACTION_STOP = "com.zeno.assistant.WAKEWORD_STOP"
         const val ACTION_TRIGGER_NOW = "com.zeno.assistant.WAKEWORD_TRIGGER"
 
-        private val WAKE_PHRASES = listOf(
-            "hey zeno", "hi zeno", "ok zeno", "okay zeno", "zeno", "xeno", "geno", "സീനോ"
+        // Phonetic variants Google/Samsung STT commonly produces for "Hey ZENO"
+        val WAKE_PHRASES = listOf(
+            "hey zeno", "hi zeno", "ok zeno", "okay zeno", "he zeno",
+            "hey xeno", "hey geno", "hey gino", "hey zino", "hey zero", "hey dino", "hey cno",
+            "zeno", "xeno", "geno", "zino", "gino", "zee no", "z no", "cno", "seeno", "sino",
+            "ഹേയ് സീനോ", "സീനോ"
         )
+
+        private val wakePrefixRegex = Regex(
+            pattern = "^(?:hey|hi|ok|okay|he)?\\s*(?:zeno|xeno|geno|zino|gino|zee\\s*no|z\\s*no|cno|seeno|sino|dino|zero|സീനോ)[,\\s.!?]*",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        fun stripWakePrefix(text: String): String =
+            wakePrefixRegex.replace(text.trim(), "").trim()
+
+        fun isWakeOnly(text: String): Boolean {
+            val cleaned = text.trim().lowercase()
+            return WAKE_PHRASES.any { cleaned == it } ||
+                (WAKE_PHRASES.any { cleaned.startsWith(it) } && stripWakePrefix(text).isBlank())
+        }
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
