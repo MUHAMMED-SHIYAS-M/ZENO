@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>ZENO AI Globe</title>
+  <title>ZENO — Holographic Plasma Orb</title>
   <style>
     html, body {
       margin: 0;
@@ -24,50 +24,32 @@
   </style>
 </head>
 <body>
-  <canvas id="zeno-orb-canvas" aria-label="ZENO voice-reactive AI globe"></canvas>
+  <canvas id="zeno-orb-canvas" aria-label="ZENO voice-reactive AI orb"></canvas>
   <script>
     (() => {
       const canvas = document.getElementById('zeno-orb-canvas');
-      const gl = canvas.getContext('webgl', {
-        alpha: true,
-        premultipliedAlpha: true,
-        antialias: true,
-        powerPreference: 'high-performance'
-      });
-
+      const gl = canvas.getContext('webgl', { alpha: true, antialias: true, powerPreference: 'high-performance' });
       if (!gl) return;
 
       const STATES = ['idle', 'listening', 'thinking', 'speaking'];
       let currentState = 'idle';
-
-      const weights = {
-        idle: 1.0,
-        listening: 0.0,
-        thinking: 0.0,
-        speaking: 0.0
-      };
-
-      let externalAmplitude = 0.0;
+      const weights = { idle: 1.0, listening: 0.0, thinking: 0.0, speaking: 0.0 };
+      let rawAmplitude = 0.0;
       let smoothAmplitude = 0.0;
       let speakingTimer = 0.0;
 
-      function setState(nextState) {
-        if (!STATES.includes(nextState)) return;
-        currentState = nextState;
-        if (nextState === 'speaking') speakingTimer = 0.0;
-      }
-
       window.ZENO = {
-        setState,
-        setAmplitude: (val) => {
-          externalAmplitude = Math.max(0.0, Math.min(1.0, Number(val) || 0));
+        setState: (next) => {
+          if (!STATES.includes(next)) return;
+          currentState = next;
+          if (next === 'speaking') speakingTimer = 0.0;
         },
+        setAmplitude: (val) => { rawAmplitude = Math.max(0.0, Math.min(1.0, Number(val) || 0)); },
         getState: () => currentState
       };
 
-      let dpr = 1;
       function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = canvas.clientWidth || window.innerWidth;
         const h = canvas.clientHeight || window.innerHeight;
         canvas.width = Math.max(1, Math.floor(w * dpr));
@@ -81,145 +63,18 @@
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          gl.deleteShader(shader);
-          return null;
-        }
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { gl.deleteShader(shader); return null; }
         return shader;
       }
 
-      function createProgram(vsSource, fsSource) {
-        const vs = compileShader(gl.VERTEX_SHADER, vsSource);
-        const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
-        if (!vs || !fs) return null;
-        const prog = gl.createProgram();
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-        return prog;
-      }
-
-      const sharedGLSL = `
-        mat2 rot2(float a) {
-          float s = sin(a);
-          float c = cos(a);
-          return mat2(c, -s, s, c);
-        }
-
-        vec3 deformSphere(
-          vec3 dir,
-          float t,
-          float u_idle,
-          float u_listening,
-          float u_thinking,
-          float u_speaking,
-          float u_amp
-        ) {
-          float spinY = t * (0.16 + u_thinking * 0.48 + u_speaking * 0.16 + u_listening * 0.12);
-          float spinX = sin(t * 0.13) * 0.18;
-
-          vec3 p = dir;
-          p.xz = rot2(spinY) * p.xz;
-          p.yz = rot2(spinX) * p.yz;
-
-          float w1 = sin(p.x * 4.8 + t * 1.35) * cos(p.y * 4.2 - t * 1.05);
-          float w2 = sin(p.z * 6.5 - t * 1.75 + p.y * 3.1);
-          float w3 = cos(p.x * 9.0 + p.z * 7.5 + t * (1.8 + u_thinking * 2.4));
-
-          float waveStrength = 0.026 + u_listening * (0.018 + u_amp * 0.055) + u_thinking * 0.032 + u_speaking * (0.030 + u_amp * 0.075);
-          float ripple = (w1 * 0.55 + w2 * 0.30 + w3 * 0.15) * waveStrength;
-
-          float listenWave = sin(p.y * 12.0 - t * 4.8) * (0.018 + u_amp * 0.022) * u_listening;
-          float breath = sin(t * 1.2) * 0.02 * u_idle;
-          float speakExpand = u_amp * 0.10 * u_speaking;
-
-          float r = 0.88 + breath + speakExpand + ripple + listenWave;
-          return p * r;
-        }
-
-        vec3 spectralColor(vec3 pos, float seed, float t) {
-          float lat = clamp(pos.y * 1.08 + sin(pos.x * 3.2 + t * 0.6) * 0.09 + (seed - 0.5) * 0.14, -1.0, 1.0);
-
-          vec3 colCyan    = vec3(0.133, 0.827, 0.933);
-          vec3 colBlue    = vec3(0.220, 0.741, 0.973);
-          vec3 colViolet  = vec3(0.545, 0.361, 0.965);
-          vec3 colPurple  = vec3(0.576, 0.200, 0.918);
-          vec3 colMagenta = vec3(0.925, 0.282, 0.600);
-          vec3 colPink    = vec3(0.957, 0.447, 0.714);
-          vec3 colRed     = vec3(0.937, 0.267, 0.267);
-          vec3 colOrange  = vec3(0.976, 0.451, 0.086);
-          vec3 colGold    = vec3(0.980, 0.800, 0.082);
-
-          vec3 upperMix = mix(colViolet, mix(colBlue, colCyan, smoothstep(0.35, 0.95, lat)), smoothstep(0.15, 0.65, lat));
-          vec3 midMix   = mix(colMagenta, mix(colPurple, colPink, 0.5 + 0.5 * sin(seed * 12.0 + t * 0.5)), 0.5);
-          vec3 lowerMix = mix(colRed, mix(colOrange, colGold, smoothstep(-0.35, -0.95, lat)), smoothstep(-0.15, -0.65, lat));
-
-          vec3 c = mix(midMix, upperMix, smoothstep(0.05, 0.45, lat));
-          c = mix(c, lowerMix, smoothstep(-0.05, -0.45, lat));
-          return c;
-        }
-      `;
-
-      const meshParticleVS = `
-        attribute vec3 a_dir;
-        attribute vec3 a_meta;
-
-        uniform vec2 u_res;
-        uniform float u_time;
-        uniform float u_idle;
-        uniform float u_listening;
-        uniform float u_thinking;
-        uniform float u_speaking;
-        uniform float u_amp;
-        uniform float u_dpr;
-
-        varying vec3 v_color;
-        varying float v_alpha;
-
-        ${sharedGLSL}
-
-        void main() {
-          vec3 pos3 = deformSphere(a_dir, u_time, u_idle, u_listening, u_thinking, u_speaking, u_amp);
-          float depth = 1.0 / (2.25 - pos3.z * 0.72);
-          float minDim = min(u_res.x, u_res.y);
-          vec2 scale = vec2(minDim / u_res.x, minDim / u_res.y) * 1.48;
-          gl_Position = vec4(pos3.xy * depth * scale, 0.0, 1.0);
-
-          float frontMask = smoothstep(-0.62, 0.68, pos3.z);
-          float rimBoost = pow(1.0 - abs(pos3.z / 0.96), 2.3) * 0.58;
-          float twinkle = 0.8 + 0.2 * sin(u_time * 2.6 + a_meta.y * 31.4);
-
-          float stateBoost = 1.1 + u_listening * (0.35 + u_amp * 0.45) + u_thinking * 0.28 + u_speaking * (0.28 + u_amp * 0.8);
-          float sizeBase = (minDim / 520.0) * (a_meta.x * 1.45 + (u_speaking + u_listening) * u_amp * 2.0);
-          gl_PointSize = max(1.5, sizeBase * depth * u_dpr);
-
-          v_color = spectralColor(pos3, a_meta.y, u_time);
-          v_alpha = clamp((pow(frontMask, 1.4) * 0.95 + rimBoost) * twinkle * a_meta.z * stateBoost, 0.0, 1.0);
-        }
-      `;
-
-      const meshParticleFS = `
-        precision mediump float;
-        varying vec3 v_color;
-        varying float v_alpha;
-
-        void main() {
-          vec2 c = gl_PointCoord - 0.5;
-          float d = length(c);
-          if (d > 0.5) discard;
-          float core = exp(-d * d * 24.0);
-          float halo = exp(-d * d * 5.8) * 0.55;
-          vec3 col = mix(v_color, vec3(1.0), core * 0.52);
-          float a = (core + halo) * v_alpha;
-          gl_FragColor = vec4(col * a, a);
-        }
-      `;
-
-      const lineVS = `
-        attribute vec3 a_dir;
-        attribute float a_seed;
-
+      const vs = compileShader(gl.VERTEX_SHADER, `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }
+      `);
+      const fs = compileShader(gl.FRAGMENT_SHADER, `
+        precision highp float;
+        varying vec2 v_uv;
         uniform vec2 u_res;
         uniform float u_time;
         uniform float u_idle;
@@ -228,282 +83,163 @@
         uniform float u_speaking;
         uniform float u_amp;
 
-        varying vec3 v_color;
-        varying float v_alpha;
-
-        ${sharedGLSL}
-
-        void main() {
-          vec3 pos3 = deformSphere(a_dir, u_time, u_idle, u_listening, u_thinking, u_speaking, u_amp);
-          float depth = 1.0 / (2.25 - pos3.z * 0.72);
-          float minDim = min(u_res.x, u_res.y);
-          vec2 scale = vec2(minDim / u_res.x, minDim / u_res.y) * 1.48;
-          gl_Position = vec4(pos3.xy * depth * scale, 0.0, 1.0);
-
-          float frontMask = pow(smoothstep(-0.45, 0.65, pos3.z), 1.6);
-          float pulse = 0.65 + 0.35 * sin(u_time * (1.8 + u_thinking * 3.0) + a_seed * 25.0);
-          float stateBoost = 0.32 + u_listening * 0.14 + u_thinking * 0.18 + u_speaking * (0.14 + u_amp * 0.25);
-
-          v_color = spectralColor(pos3, a_seed, u_time);
-          v_alpha = frontMask * pulse * stateBoost;
+        mat2 rot2(float a) { float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
+        float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float noise2(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
         }
-      `;
-
-      const lineFS = `
-        precision mediump float;
-        varying vec3 v_color;
-        varying float v_alpha;
-
-        void main() {
-          gl_FragColor = vec4(v_color * v_alpha, v_alpha);
+        float fbm2(vec2 p) {
+          float v = 0.0, a = 0.5; mat2 m = mat2(0.8, -0.6, 0.6, 0.8);
+          for (int i = 0; i < 5; i++) { v += a * noise2(p); p = m * p * 2.05 + vec2(13.1, 7.7); a *= 0.5; }
+          return v;
         }
-      `;
-
-      const ambientVS = `
-        attribute vec3 a_seed;
-
-        uniform vec2 u_res;
-        uniform float u_time;
-        uniform float u_listening;
-        uniform float u_thinking;
-        uniform float u_speaking;
-        uniform float u_amp;
-        uniform float u_dpr;
-
-        varying vec3 v_color;
-        varying float v_alpha;
-
-        ${sharedGLSL}
-
         void main() {
-          float phase = a_seed.x * 6.2831853;
-          float incl  = (a_seed.y - 0.5) * 3.14159;
-          float layer = a_seed.z;
+          vec2 aspect = vec2(u_res.x / u_res.y, 1.0);
+          vec2 p = (v_uv - 0.5) * aspect * 2.0;
+          float minDim = min(aspect.x, aspect.y);
+          p /= minDim;
+          p.y -= sin(u_time * 0.85) * 0.012;
+          float scale = 1.0 + sin(u_time * 1.15) * 0.014 * u_idle + sin(u_time * 2.4) * 0.012 * u_listening + u_amp * 0.075 * u_speaking;
+          p /= scale;
+          float dist = length(p);
+          float angle = atan(p.y, p.x);
 
-          float speed = (0.1 + layer * 0.15) * (1.0 + u_thinking * 1.9 + u_speaking * (0.5 + u_amp));
-          float theta = phase + u_time * speed * (mod(floor(a_seed.x * 100.0), 2.0) == 0.0 ? 1.0 : -1.0);
+          vec3 bgCol = vec3(0.0196, 0.0196, 0.0353);
+          vec3 cBlue = vec3(0.0, 0.4196, 1.0);
+          vec3 cCyan = vec3(0.0, 0.7843, 1.0);
+          vec3 cViolet = vec3(0.4392, 0.1569, 1.0);
+          vec3 cPurple = vec3(0.6902, 0.1490, 1.0);
+          vec3 cMagenta = vec3(1.0, 0.2941, 0.7961);
 
-          float orbitR = 0.92 + layer * 0.26 + sin(u_time * 0.8 + phase * 3.0) * 0.03 + u_listening * 0.05 + u_speaking * u_amp * 0.10;
+          vec3 col = vec3(0.0);
+          float glowBoost = 1.0 + u_listening * 0.35 + u_thinking * 0.25 + u_speaking * (0.25 + u_amp * 0.85);
+          float swirlSpeed = 0.35 + u_thinking * 1.65 + u_speaking * (0.4 + u_amp * 0.85);
+          float sphereR = 0.70;
 
-          vec3 pos3 = vec3(
-            cos(theta) * cos(incl),
-            sin(incl),
-            sin(theta) * cos(incl)
-          ) * orbitR;
+          float outerHalo = exp(-max(0.0, dist - sphereR) * 7.5) * smoothstep(sphereR - 0.02, sphereR + 0.05, dist);
+          col += mix(cBlue, cViolet, 0.42) * outerHalo * 0.26 * glowBoost;
 
-          float depth = 1.0 / (2.25 - pos3.z * 0.72);
-          float minDim = min(u_res.x, u_res.y);
-          vec2 scale = vec2(minDim / u_res.x, minDim / u_res.y) * 1.48;
-          gl_Position = vec4(pos3.xy * depth * scale, 0.0, 1.0);
-
-          float sizeBase = (minDim / 520.0) * (3.0 + layer * 4.0 + u_speaking * u_amp * 2.6);
-          gl_PointSize = max(2.0, sizeBase * depth * u_dpr);
-
-          float zFade = smoothstep(-0.7, 0.6, pos3.z) * 0.7 + 0.3;
-          float twinkle = 0.55 + 0.45 * sin(u_time * 2.4 + phase * 7.0);
-          v_color = spectralColor(pos3, a_seed.y, u_time);
-          v_alpha = zFade * twinkle * (0.48 + u_listening * 0.25 + u_thinking * 0.22 + u_speaking * u_amp * 0.35);
-        }
-      `;
-
-      const meshProgram = createProgram(meshParticleVS, meshParticleFS);
-      const lineProgram = createProgram(lineVS, lineFS);
-      const ambientProgram = createProgram(ambientVS, meshParticleFS);
-      if (!meshProgram || !lineProgram || !ambientProgram) return;
-
-      // Balanced particle count for silky 60fps mobile WebGL
-      const CANDIDATES = 3200;
-      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-      const nodes = [];
-
-      for (let i = 0; i < CANDIDATES; i++) {
-        const y = 1 - (i / (CANDIDATES - 1)) * 2;
-        const theta = goldenAngle * i;
-        const jTheta = theta + (Math.random() - 0.5) * 0.05;
-        const jY = Math.max(-0.999, Math.min(0.999, y + (Math.random() - 0.5) * 0.025));
-        const rY = Math.sqrt(1 - jY * jY);
-        const x = Math.cos(jTheta) * rY;
-        const z = Math.sin(jTheta) * rY;
-
-        const stream = Math.sin(x * 4.5 + y * 3.2) * 0.5 + Math.cos(z * 5.1 - y * 2.7) * 0.5;
-        if (Math.random() > 0.74 + stream * 0.24) continue;
-
-        nodes.push({
-          x, y: jY, z,
-          size: 2.6 + Math.random() * 3.2,
-          seed: Math.random(),
-          glow: 0.62 + Math.random() * 0.38
-        });
-      }
-
-      const MESH_COUNT = nodes.length;
-      const meshDirs = new Float32Array(MESH_COUNT * 3);
-      const meshMeta = new Float32Array(MESH_COUNT * 3);
-      for (let i = 0; i < MESH_COUNT; i++) {
-        meshDirs[i * 3 + 0] = nodes[i].x;
-        meshDirs[i * 3 + 1] = nodes[i].y;
-        meshDirs[i * 3 + 2] = nodes[i].z;
-        meshMeta[i * 3 + 0] = nodes[i].size;
-        meshMeta[i * 3 + 1] = nodes[i].seed;
-        meshMeta[i * 3 + 2] = nodes[i].glow;
-      }
-
-      const meshDirBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, meshDirBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, meshDirs, gl.STATIC_DRAW);
-
-      const meshMetaBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, meshMetaBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, meshMeta, gl.STATIC_DRAW);
-
-      const BANDS = 28;
-      const buckets = Array.from({ length: BANDS }, () => []);
-      for (let i = 0; i < MESH_COUNT; i++) {
-        const b = Math.min(BANDS - 1, Math.max(0, Math.floor(((nodes[i].y + 1) * 0.5) * BANDS)));
-        buckets[b].push(i);
-      }
-
-      const linePositions = [];
-      const lineSeeds = [];
-      const maxDistSq = 0.011;
-
-      for (let b = 0; b < BANDS; b++) {
-        const pool = buckets[b].concat(b + 1 < BANDS ? buckets[b + 1] : []);
-        for (let idx = 0; idx < buckets[b].length; idx++) {
-          const i = buckets[b][idx];
-          const a = nodes[i];
-          let links = 0;
-          for (let jIdx = 0; jIdx < pool.length && links < 2; jIdx++) {
-            const j = pool[jIdx];
-            if (j <= i) continue;
-            const c = nodes[j];
-            const dx = a.x - c.x;
-            const dy = a.y - c.y;
-            const dz = a.z - c.z;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < maxDistSq && d2 > 0.0003) {
-              linePositions.push(a.x, a.y, a.z, c.x, c.y, c.z);
-              lineSeeds.push(a.seed, c.seed);
-              links++;
+          float rippleAlpha = 0.0;
+          if (u_listening > 0.005) {
+            for (int i = 0; i < 3; i++) {
+              float phase = fract(u_time * 0.42 + float(i) * 0.3333);
+              float rippleR = sphereR + phase * 0.28;
+              float ring = exp(-pow((dist - rippleR) / (0.012 + phase * 0.015), 2.0));
+              float fade = (1.0 - phase) * (1.0 - phase);
+              float contrib = ring * fade * 0.55 * u_listening;
+              col += mix(cBlue, cCyan, 0.75) * contrib;
+              rippleAlpha += contrib;
             }
           }
+
+          if (dist < sphereR) {
+            float z = sqrt(max(0.0, sphereR * sphereR - dist * dist));
+            vec3 N = normalize(vec3(p.x, p.y, z));
+            vec3 V = vec3(0.0, 0.0, 1.0);
+
+            vec2 q = rot2(u_time * swirlSpeed * 0.22) * p;
+            float qAng = atan(q.y, q.x);
+            vec2 warp = vec2(fbm2(q * 4.8 + vec2(u_time * 0.32, -u_time * 0.24)), fbm2(q * 4.8 + vec2(-u_time * 0.28, u_time * 0.35) + vec2(5.2, 1.3)));
+            float n1 = fbm2(q * 6.4 + warp * 1.9 + vec2(cos(qAng) * 0.4, sin(qAng) * 0.4));
+            float n2 = fbm2(q * 13.0 - warp * 1.6 + vec2(u_time * 0.45));
+            float n3 = fbm2(q * 21.0 + warp * 1.1 - vec2(u_time * 0.6));
+
+            float ringCenter = 0.40 + (n1 - 0.5) * 0.085 + sin(qAng * 3.0 + u_time * 0.9) * 0.015;
+            float ringDist = abs(dist - ringCenter);
+            float ridge = pow(clamp(1.0 - abs(n2 - 0.5) * 3.8, 0.0, 1.0), 2.4);
+            float fineArc = pow(clamp(1.0 - abs(n3 - 0.5) * 4.2, 0.0, 1.0), 3.0);
+            float plasmaBand = exp(-ringDist * (22.0 - n1 * 7.5));
+            float outerWisp = exp(-ringDist * 11.5) * n1 * 0.42;
+            float centerHollow = smoothstep(0.21, 0.35, dist);
+            float shellFade = smoothstep(sphereR - 0.05, sphereR - 0.20, dist);
+            float plasmaIntensity = (plasmaBand * (0.42 + ridge * 0.85 + fineArc * 0.55) + outerWisp) * centerHollow * shellFade;
+
+            float topRight = smoothstep(-0.2, 0.85, sin(angle + 0.45));
+            float botLeft = smoothstep(-0.15, 0.9, -sin(angle + 0.55));
+            float leftSide = smoothstep(0.0, 0.9, -cos(angle));
+
+            vec3 ringCol = mix(cBlue, cCyan, smoothstep(0.32, 0.88, n2) * (0.35 + 0.65 * topRight));
+            ringCol = mix(ringCol, cViolet, leftSide * 0.78);
+            ringCol = mix(ringCol, cPurple, smoothstep(0.1, 0.9, botLeft) * 0.72);
+            ringCol = mix(ringCol, cMagenta, pow(botLeft, 1.8) * (0.45 + 0.55 * n1));
+            float hotCrest = pow(clamp(plasmaIntensity, 0.0, 1.3), 3.2);
+            col += ringCol * plasmaIntensity * 1.25 * glowBoost + mix(cCyan, vec3(0.92, 0.98, 1.0), 0.55) * hotCrest * 0.65 * glowBoost;
+
+            float ndotv = clamp(dot(N, V), 0.0, 1.0);
+            float fresnel3D = pow(1.0 - ndotv, 3.6);
+            float fresnelEdge = pow(1.0 - ndotv, 7.5);
+            vec3 H1 = normalize(normalize(vec3(-0.56, 0.60, 0.57)) + V);
+            float specSoft = pow(max(0.0, dot(N, H1)), 18.0) * 0.14;
+            float specSharp = pow(max(0.0, dot(N, H1)), 90.0) * 0.24;
+            float domeArc = smoothstep(0.58, 0.92, dot(N, normalize(vec3(-0.68, 0.68, 0.26)))) * smoothstep(0.55, 0.96, dist / sphereR);
+            vec3 H2 = normalize(normalize(vec3(0.55, -0.58, 0.60)) + V);
+            float specBounce = pow(max(0.0, dot(N, H2)), 24.0) * 0.07;
+
+            float rimOuter = exp(-pow((dist - (sphereR - 0.005)) / 0.006, 2.0));
+            float rimInner = exp(-pow((dist - (sphereR - 0.026)) / 0.010, 2.0));
+            float rimBevel = exp(-pow((dist - (sphereR - 0.056)) / 0.026, 2.0));
+            float hlTopLeft = pow(max(0.0, cos(angle - 2.45)), 3.6);
+            float hlTop = pow(max(0.0, cos(angle - 1.57)), 6.5);
+            float hlRight = pow(max(0.0, cos(angle + 0.15)), 3.0);
+            float hlBottom = pow(max(0.0, cos(angle + 1.57)), 14.0);
+
+            vec3 glassRimCol =
+              mix(cCyan, vec3(0.88, 0.97, 1.0), 0.45) * (rimOuter * (0.14 + hlTopLeft * 1.35) + rimInner * hlTopLeft * 1.40) +
+              mix(cViolet, cPurple, 0.5) * (rimOuter + rimInner * 0.7) * hlTop * 0.78 +
+              cBlue * (rimOuter * 0.30 + rimBevel * 0.65 + fresnel3D * 0.32) * hlRight +
+              mix(cMagenta, vec3(1.0, 0.85, 0.95), 0.55) * (rimOuter * 1.40 + rimInner * 0.55) * hlBottom;
+
+            col += glassRimCol * (0.95 + u_listening * 0.35 + u_speaking * u_amp * 0.4);
+            col += mix(cCyan, vec3(0.92, 0.98, 1.0), 0.5) * (specSoft + specSharp + domeArc * 0.22) + mix(cPurple, cMagenta, 0.5) * specBounce;
+            col += mix(cBlue, cViolet, 0.35) * fresnel3D * 0.18 + cCyan * fresnelEdge * 0.24;
+            col = bgCol + col;
+          }
+
+          float sphereMask = smoothstep(sphereR + 0.008, sphereR - 0.004, dist);
+          float alpha = clamp(sphereMask * 0.96 + outerHalo * 0.55 + rippleAlpha, 0.0, 1.0);
+          col = col / (1.0 + col * 0.22);
+          col = pow(col, vec3(0.98));
+          gl_FragColor = vec4(col, alpha);
         }
-      }
+      `);
+      if (!vs || !fs) return;
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-      const LINE_VERTEX_COUNT = linePositions.length / 3;
-      const linePosBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, linePosBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(linePositions), gl.STATIC_DRAW);
-
-      const lineSeedBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineSeedBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineSeeds), gl.STATIC_DRAW);
-
-      const AMBIENT_COUNT = 260;
-      const ambientSeeds = new Float32Array(AMBIENT_COUNT * 3);
-      for (let i = 0; i < AMBIENT_COUNT; i++) {
-        ambientSeeds[i * 3 + 0] = Math.random();
-        ambientSeeds[i * 3 + 1] = Math.random();
-        ambientSeeds[i * 3 + 2] = Math.random();
-      }
-      const ambientBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, ambientBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, ambientSeeds, gl.STATIC_DRAW);
-
-      let lastTime = performance.now();
-
-      function render(now) {
-        const dt = Math.min((now - lastTime) * 0.001, 0.05);
-        lastTime = now;
+      let last = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - last) * 0.001, 0.05); last = now;
         const t = now * 0.001;
-
         const lerpRate = 1.0 - Math.exp(-dt * 4.5);
-        for (const s of STATES) {
-          weights[s] += ((s === currentState ? 1.0 : 0.0) - weights[s]) * lerpRate;
-        }
-
-        let targetAmp = externalAmplitude;
+        for (const s of STATES) weights[s] += ((s === currentState ? 1.0 : 0.0) - weights[s]) * lerpRate;
+        let targetAmp = rawAmplitude;
         if (currentState === 'speaking' && targetAmp < 0.08) {
           speakingTimer += dt;
-          const syllable =
-            Math.max(0, Math.sin(speakingTimer * 8.2)) * 0.45 +
-            Math.max(0, Math.sin(speakingTimer * 13.7 + 1.1)) * 0.30 +
-            Math.max(0, Math.cos(speakingTimer * 4.3)) * 0.25;
-          const phrasePause = 0.55 + 0.45 * Math.sin(speakingTimer * 1.9);
-          targetAmp = Math.min(1.0, syllable * phrasePause);
+          const syl = Math.max(0, Math.sin(speakingTimer * 8.2)) * 0.45 + Math.max(0, Math.sin(speakingTimer * 13.7 + 1.1)) * 0.3 + Math.max(0, Math.cos(speakingTimer * 4.3)) * 0.25;
+          targetAmp = Math.min(1.0, syl * (0.55 + 0.45 * Math.sin(speakingTimer * 1.9)));
         }
+        smoothAmplitude += (targetAmp - smoothAmplitude) * (1.0 - Math.exp(-dt * (targetAmp > smoothAmplitude ? 18.0 : 7.5)));
 
-        const ampRate = targetAmp > smoothAmplitude
-          ? 1.0 - Math.exp(-dt * 18.0)
-          : 1.0 - Math.exp(-dt * 7.5);
-        smoothAmplitude += (targetAmp - smoothAmplitude) * ampRate;
-
-        gl.clearColor(0.0, 0.0, 0.0, 0.0);
+        gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE);
-
-        // 1. Interconnected neural lines
-        gl.useProgram(lineProgram);
-        gl.bindBuffer(gl.ARRAY_BUFFER, linePosBuffer);
-        const lineDirLoc = gl.getAttribLocation(lineProgram, 'a_dir');
-        gl.enableVertexAttribArray(lineDirLoc);
-        gl.vertexAttribPointer(lineDirLoc, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, lineSeedBuffer);
-        const lineSeedLoc = gl.getAttribLocation(lineProgram, 'a_seed');
-        gl.enableVertexAttribArray(lineSeedLoc);
-        gl.vertexAttribPointer(lineSeedLoc, 1, gl.FLOAT, false, 0, 0);
-
-        gl.uniform2f(gl.getUniformLocation(lineProgram, 'u_res'), canvas.width, canvas.height);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_time'), t);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_idle'), weights.idle);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_listening'), weights.listening);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_thinking'), weights.thinking);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_speaking'), weights.speaking);
-        gl.uniform1f(gl.getUniformLocation(lineProgram, 'u_amp'), smoothAmplitude);
-        gl.drawArrays(gl.LINES, 0, LINE_VERTEX_COUNT);
-
-        // 2. Neural mesh particles
-        gl.useProgram(meshProgram);
-        gl.bindBuffer(gl.ARRAY_BUFFER, meshDirBuffer);
-        const meshDirLoc = gl.getAttribLocation(meshProgram, 'a_dir');
-        gl.enableVertexAttribArray(meshDirLoc);
-        gl.vertexAttribPointer(meshDirLoc, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, meshMetaBuffer);
-        const meshMetaLoc = gl.getAttribLocation(meshProgram, 'a_meta');
-        gl.enableVertexAttribArray(meshMetaLoc);
-        gl.vertexAttribPointer(meshMetaLoc, 3, gl.FLOAT, false, 0, 0);
-
-        gl.uniform2f(gl.getUniformLocation(meshProgram, 'u_res'), canvas.width, canvas.height);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_time'), t);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_idle'), weights.idle);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_listening'), weights.listening);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_thinking'), weights.thinking);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_speaking'), weights.speaking);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_amp'), smoothAmplitude);
-        gl.uniform1f(gl.getUniformLocation(meshProgram, 'u_dpr'), dpr);
-        gl.drawArrays(gl.POINTS, 0, MESH_COUNT);
-
-        // 3. Ambient floating boundary particles
-        gl.useProgram(ambientProgram);
-        gl.bindBuffer(gl.ARRAY_BUFFER, ambientBuffer);
-        const ambSeedLoc = gl.getAttribLocation(ambientProgram, 'a_seed');
-        gl.enableVertexAttribArray(ambSeedLoc);
-        gl.vertexAttribPointer(ambSeedLoc, 3, gl.FLOAT, false, 0, 0);
-
-        gl.uniform2f(gl.getUniformLocation(ambientProgram, 'u_res'), canvas.width, canvas.height);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_time'), t);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_listening'), weights.listening);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_thinking'), weights.thinking);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_speaking'), weights.speaking);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_amp'), smoothAmplitude);
-        gl.uniform1f(gl.getUniformLocation(ambientProgram, 'u_dpr'), dpr);
-        gl.drawArrays(gl.POINTS, 0, AMBIENT_COUNT);
-
-        requestAnimationFrame(render);
+        gl.useProgram(prog);
+        const loc = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform2f(gl.getUniformLocation(prog, 'u_res'), canvas.width, canvas.height);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_time'), t);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_idle'), weights.idle);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_listening'), weights.listening);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_thinking'), weights.thinking);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_speaking'), weights.speaking);
+        gl.uniform1f(gl.getUniformLocation(prog, 'u_amp'), smoothAmplitude);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        requestAnimationFrame(frame);
       }
-
-      requestAnimationFrame(render);
+      requestAnimationFrame(frame);
     })();
   </script>
 </body>

@@ -43,7 +43,7 @@ import com.zeno.assistant.core.designsystem.ConfirmationCard
 import com.zeno.assistant.core.designsystem.GlassCard
 import com.zeno.assistant.core.designsystem.StatusPill
 import com.zeno.assistant.core.designsystem.ZenoColors
-import com.zeno.assistant.core.designsystem.ZenoNeuralOrb
+import com.zeno.assistant.core.designsystem.ZenoPlasmaOrb
 import com.zeno.assistant.core.designsystem.ZenoTheme
 import kotlinx.coroutines.delay
 
@@ -203,8 +203,8 @@ class ZenoAssistantActivity : ComponentActivity() {
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        // Always-visible native 3D neural AI orb anchored at bottom center
-                        ZenoNeuralOrb(
+                        // Exact Stitch Holographic Glass-Plasma AI Orb (GLES2 TextureView + fallback)
+                        ZenoPlasmaOrb(
                             state = orbState,
                             audioLevel = audioLevel,
                             onClick = {
@@ -218,7 +218,7 @@ class ZenoAssistantActivity : ComponentActivity() {
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            size = 248.dp
+                            size = 264.dp
                         )
 
                         Row(

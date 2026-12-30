@@ -64,7 +64,7 @@ import com.zeno.assistant.core.designsystem.ConfirmationCard
 import com.zeno.assistant.core.designsystem.GlassCard
 import com.zeno.assistant.core.designsystem.StatusPill
 import com.zeno.assistant.core.designsystem.ZenoColors
-import com.zeno.assistant.core.designsystem.ZenoNeuralOrb
+import com.zeno.assistant.core.designsystem.ZenoPlasmaOrb
 import com.zeno.assistant.core.update.UpdateUiState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -274,11 +274,11 @@ fun HomeScreen(
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                ZenoNeuralOrb(
+                ZenoPlasmaOrb(
                     state = orbState,
                     audioLevel = audioLevel,
                     onClick = onRequestMicAndListen,
-                    size = 256.dp
+                    size = 264.dp
                 )
                 Text(
                     text = when (orbState) {
