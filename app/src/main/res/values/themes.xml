@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Zeno" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF050B18</item>
+        <item name="android:windowBackground">#FF030510</item>
         <item name="android:statusBarColor">#00000000</item>
-        <item name="android:navigationBarColor">#FF050B18</item>
+        <item name="android:navigationBarColor">#FF030510</item>
     </style>
 
     <style name="Theme.Zeno.Overlay" parent="android:Theme.Material.NoActionBar">

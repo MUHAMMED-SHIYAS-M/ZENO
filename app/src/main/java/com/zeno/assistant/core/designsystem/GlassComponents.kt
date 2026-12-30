@@ -47,24 +47,40 @@ fun ZenoBackground(content: @Composable BoxScope.() -> Unit) {
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF071229),
+                        Color(0xFF06091F),
                         ZenoColors.BackgroundPrimary,
                         ZenoColors.BackgroundDeep
                     )
                 )
             )
     ) {
-        // Subtle ambient cyan glow at top center
+        // Subtle cosmic violet nebula glow (upper left, matching logo ring)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            ZenoColors.AccentCyan.copy(alpha = 0.08f),
+                            ZenoColors.AccentViolet.copy(alpha = 0.14f),
                             Color.Transparent
                         ),
-                        radius = 900f
+                        center = androidx.compose.ui.geometry.Offset(180f, 320f),
+                        radius = 780f
+                    )
+                )
+        )
+        // Subtle electric sapphire-blue glow (upper right, matching logo star arc)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            ZenoColors.AccentCyan.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(920f, 520f),
+                        radius = 860f
                     )
                 )
         )

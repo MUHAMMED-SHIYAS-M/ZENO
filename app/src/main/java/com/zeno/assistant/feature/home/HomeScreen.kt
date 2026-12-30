@@ -1,6 +1,12 @@
 package com.zeno.assistant.feature.home
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.zeno.assistant.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,17 +123,30 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "ZENO",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = ZenoColors.TextPrimary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.zeno_logo_mark),
+                        contentDescription = "ZENO Logo",
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, ZenoColors.BrandBorderGradient, CircleShape)
                     )
-                    Text(
-                        text = settings?.languageMode?.label ?: "Auto (EN/ML)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ZenoColors.AccentCyan
-                    )
+                    Column {
+                        Text(
+                            text = "ZENO",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = ZenoColors.TextPrimary
+                        )
+                        Text(
+                            text = settings?.languageMode?.label ?: "Auto (EN/ML)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZenoColors.AccentMagenta
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(

@@ -127,11 +127,11 @@ private fun ZenoRootScaffold(container: AppContainer) {
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ZenoColors.AccentCyan,
+                                selectedIconColor = ZenoColors.GlowIce,
                                 selectedTextColor = ZenoColors.AccentCyan,
                                 unselectedIconColor = ZenoColors.TextMuted,
                                 unselectedTextColor = ZenoColors.TextMuted,
-                                indicatorColor = ZenoColors.AccentCyan.copy(alpha = 0.14f)
+                                indicatorColor = ZenoColors.AccentViolet.copy(alpha = 0.24f)
                             )
                         )
                     }
