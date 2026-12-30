@@ -1,0 +1,8 @@
+{
+  "versionCode": 2,
+  "versionName": "0.2.0",
+  "channel": "standard",
+  "apkUrl": "http://YOUR_PC_IP:8088/app-standard-debug.apk",
+  "releaseNotes": "• Added in-app update checker & update banner on Home\n• Fixed Direct Call permission row in Standard build\n• Added live permission status refresh on resume\n• Added 3D WebGL glowing AI globe on Home & power-button overlay",
+  "publishedAt": "2026-12-30"
+}

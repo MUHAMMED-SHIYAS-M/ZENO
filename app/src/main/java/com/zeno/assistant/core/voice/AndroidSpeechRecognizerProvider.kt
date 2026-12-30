@@ -1,0 +1,133 @@
+package com.zeno.assistant.core.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class AndroidSpeechRecognizerProvider(private val context: Context) : SttProvider {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+
+    private val _isListening = MutableStateFlow(false)
+    override val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    override val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    override fun startListening(localeTag: String, onEvent: (SttEvent) -> Unit) {
+        mainHandler.post {
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                _isListening.value = false
+                onEvent(SttEvent.Error("Speech recognition service unavailable on this device.", -1))
+                return@post
+            }
+
+            stopInternal()
+
+            val sr = SpeechRecognizer.createSpeechRecognizer(context)
+            recognizer = sr
+
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    _isListening.value = true
+                    onEvent(SttEvent.Ready)
+                }
+
+                override fun onBeginningOfSpeech() = Unit
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    // Android RMS usually spans -2 dB (quiet) to ~10 dB (loud)
+                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    _audioLevel.value = normalized
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                override fun onEndOfSpeech() {
+                    _audioLevel.value = 0f
+                }
+
+                override fun onError(error: Int) {
+                    _isListening.value = false
+                    _audioLevel.value = 0f
+                    onEvent(SttEvent.Error(mapError(error), error))
+                }
+
+                override fun onResults(results: Bundle?) {
+                    _isListening.value = false
+                    _audioLevel.value = 0f
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        onEvent(SttEvent.Final(text))
+                    } else {
+                        onEvent(SttEvent.Error("Didn't catch that. Try again.", SpeechRecognizer.ERROR_NO_MATCH))
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        onEvent(SttEvent.Partial(text))
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            }
+
+            runCatching {
+                sr.startListening(intent)
+            }.onFailure {
+                _isListening.value = false
+                onEvent(SttEvent.Error(it.message ?: "Failed to start microphone.", -2))
+            }
+        }
+    }
+
+    override fun stopListening() {
+        mainHandler.post {
+            stopInternal()
+        }
+    }
+
+    private fun stopInternal() {
+        _isListening.value = false
+        _audioLevel.value = 0f
+        runCatching { recognizer?.stopListening() }
+        runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+    }
+
+    override fun release() {
+        stopListening()
+    }
+
+    private fun mapError(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition"
+        SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Tap to retry."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected"
+        else -> "Speech error ($code)"
+    }
+}

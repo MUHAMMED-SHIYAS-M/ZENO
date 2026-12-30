@@ -1,0 +1,21 @@
+# Gradle / Android
+.gradle/
+build/
+*/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# APKs & Keystores (never commit signing secrets or huge binaries)
+*.apk
+*.aab
+*.jks
+*.keystore
+docs/update-server/*.apk
+
+# OS
+.DS_Store
+Thumbs.db

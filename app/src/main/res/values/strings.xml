@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZENO</string>
+    <string name="qs_tile_label">Ask ZENO</string>
+    <string name="accessibility_service_description">Lets ZENO read visible screen text, navigate system panels (Home, Back, Quick Settings, Screenshot), and tap elements after your confirmation. Denylisted banking and OTP apps are always blocked.</string>
+</resources>
