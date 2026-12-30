@@ -6,9 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.zeno.assistant.BuildConfig
 import com.zeno.assistant.core.common.ActivationMode
 import com.zeno.assistant.core.common.AiRoutingMode
 import com.zeno.assistant.core.common.LanguageMode
@@ -34,11 +36,21 @@ data class ZenoSettingsState(
     val speakReplies: Boolean = true,
     val followUpListening: Boolean = true,
     val privacyRedactCloud: Boolean = true,
-    val updateManifestUrl: String = "",
+    val wakeWordSensitivity: Float = 0.55f,
+    val defaultCity: String = "Kochi",
+    val updateManifestUrl: String = defaultUpdateUrl,
     val autoCheckUpdates: Boolean = true,
+    val usageTier0Count: Int = 0,
+    val usageTier1Count: Int = 0,
+    val usageTier2Count: Int = 0,
     val denylistedPackages: Set<String> = defaultDenylist
 ) {
     companion object {
+        val defaultUpdateUrl: String = if (BuildConfig.ADVANCED_SERVICES_ENABLED) {
+            "https://github.com/MUHAMMED-SHIYAS-M/ZENO/releases/download/latest/version-advanced.json"
+        } else {
+            "https://github.com/MUHAMMED-SHIYAS-M/ZENO/releases/download/latest/version-standard.json"
+        }
         val defaultDenylist = setOf(
             "com.google.android.apps.nbu.paisa.user", // Google Pay
             "com.phonepe.app",
@@ -63,8 +75,13 @@ class ZenoPreferences(private val context: Context) {
         val SPEAK_REPLIES = booleanPreferencesKey("speak_replies")
         val FOLLOW_UP = booleanPreferencesKey("follow_up_listening")
         val PRIVACY_REDACT = booleanPreferencesKey("privacy_redact_cloud")
+        val WAKE_SENSITIVITY = floatPreferencesKey("wake_word_sensitivity")
+        val DEFAULT_CITY = stringPreferencesKey("default_city")
         val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val USAGE_T0 = intPreferencesKey("usage_tier0_count")
+        val USAGE_T1 = intPreferencesKey("usage_tier1_count")
+        val USAGE_T2 = intPreferencesKey("usage_tier2_count")
         val DENYLIST = stringSetPreferencesKey("denylisted_packages")
     }
 
@@ -83,8 +100,13 @@ class ZenoPreferences(private val context: Context) {
             speakReplies = prefs[Keys.SPEAK_REPLIES] ?: true,
             followUpListening = prefs[Keys.FOLLOW_UP] ?: true,
             privacyRedactCloud = prefs[Keys.PRIVACY_REDACT] ?: true,
-            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL].orEmpty(),
+            wakeWordSensitivity = (prefs[Keys.WAKE_SENSITIVITY] ?: 0.55f).coerceIn(0.1f, 0.95f),
+            defaultCity = prefs[Keys.DEFAULT_CITY].orEmpty().ifBlank { "Kochi" },
+            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL].orEmpty().ifBlank { ZenoSettingsState.defaultUpdateUrl },
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            usageTier0Count = prefs[Keys.USAGE_T0] ?: 0,
+            usageTier1Count = prefs[Keys.USAGE_T1] ?: 0,
+            usageTier2Count = prefs[Keys.USAGE_T2] ?: 0,
             denylistedPackages = prefs[Keys.DENYLIST] ?: ZenoSettingsState.defaultDenylist
         )
     }
@@ -169,6 +191,28 @@ class ZenoPreferences(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.zenoDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setWakeWordSensitivity(value: Float) {
+        context.zenoDataStore.edit { it[Keys.WAKE_SENSITIVITY] = value.coerceIn(0.1f, 0.95f) }
+    }
+
+    suspend fun setDefaultCity(city: String) {
+        context.zenoDataStore.edit { it[Keys.DEFAULT_CITY] = city.trim().ifBlank { "Kochi" } }
+    }
+
+    suspend fun incrementTierUsage(tier: com.zeno.assistant.core.common.AiTier) {
+        context.zenoDataStore.edit { prefs ->
+            when (tier) {
+                com.zeno.assistant.core.common.AiTier.TIER0_RULES ->
+                    prefs[Keys.USAGE_T0] = (prefs[Keys.USAGE_T0] ?: 0) + 1
+                com.zeno.assistant.core.common.AiTier.TIER1_LOCAL_LLM ->
+                    prefs[Keys.USAGE_T1] = (prefs[Keys.USAGE_T1] ?: 0) + 1
+                com.zeno.assistant.core.common.AiTier.TIER2_CLOUD_GEMINI ->
+                    prefs[Keys.USAGE_T2] = (prefs[Keys.USAGE_T2] ?: 0) + 1
+                else -> Unit
+            }
+        }
     }
 
     suspend fun addDenylistedPackage(pkg: String) {

@@ -1,5 +1,6 @@
 package com.zeno.assistant.feature.memory
 
+import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.zeno.assistant.core.common.AppContainer
 import com.zeno.assistant.core.common.MemoryCategory
@@ -54,9 +58,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun MemoryScreen(container: AppContainer) {
+    val context = LocalContext.current
     val allMemories by container.database.memories.collectAsState()
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<MemoryCategory?>(null) }
+    var editingMemory by remember { mutableStateOf<MemoryItem?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -86,11 +92,35 @@ fun MemoryScreen(container: AppContainer) {
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Text("Memory", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Inspect, pin, or delete what ZENO remembers locally",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Memory", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Inspect, edit, pin, export, or delete local memories",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val exported = allMemories.joinToString(",\n") { m ->
+                            "  {\"category\":\"${m.category.name}\",\"key\":\"${m.key.replace("\"", "'")}\",\"content\":\"${m.content.replace("\"", "'")}\",\"pinned\":${m.pinned}}"
+                        }
+                        val payload = "[\n$exported\n]"
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_SUBJECT, "ZENO Memory Backup")
+                            putExtra(Intent.EXTRA_TEXT, payload)
+                        }
+                        context.startActivity(Intent.createChooser(share, "Export ZENO Memory"))
+                    }
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Export backup", tint = ZenoColors.AccentCyan)
+                }
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
@@ -167,6 +197,20 @@ fun MemoryScreen(container: AppContainer) {
                                     Row {
                                         IconButton(
                                             onClick = {
+                                                editingMemory = item
+                                                showAddDialog = true
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit",
+                                                tint = ZenoColors.AccentCyan,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
                                                 scope.launch {
                                                     container.database.upsertMemory(item.copy(pinned = !item.pinned))
                                                 }
@@ -207,14 +251,24 @@ fun MemoryScreen(container: AppContainer) {
 
     if (showAddDialog) {
         AddMemoryDialog(
-            onDismiss = { showAddDialog = false },
+            existing = editingMemory,
+            onDismiss = {
+                showAddDialog = false
+                editingMemory = null
+            },
             onSave = { cat, key, content ->
+                val base = editingMemory
                 scope.launch {
                     container.database.upsertMemory(
-                        MemoryItem(category = cat, key = key, content = content)
+                        if (base != null) {
+                            base.copy(category = cat, key = key, content = content)
+                        } else {
+                            MemoryItem(category = cat, key = key, content = content)
+                        }
                     )
                 }
                 showAddDialog = false
+                editingMemory = null
             }
         )
     }
@@ -230,17 +284,18 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
 
 @Composable
 private fun AddMemoryDialog(
+    existing: MemoryItem? = null,
     onDismiss: () -> Unit,
     onSave: (MemoryCategory, String, String) -> Unit
 ) {
-    var key by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(MemoryCategory.FACT) }
+    var key by remember(existing) { mutableStateOf(existing?.key.orEmpty()) }
+    var content by remember(existing) { mutableStateOf(existing?.content.orEmpty()) }
+    var category by remember(existing) { mutableStateOf(existing?.category ?: MemoryCategory.FACT) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ZenoColors.BackgroundElevated,
-        title = { Text("Add Memory", color = ZenoColors.TextPrimary) },
+        title = { Text(if (existing != null) "Edit Memory" else "Add Memory", color = ZenoColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(

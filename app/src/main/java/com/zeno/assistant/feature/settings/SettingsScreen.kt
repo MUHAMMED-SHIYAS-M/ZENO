@@ -73,6 +73,7 @@ import com.zeno.assistant.core.datastore.ZenoSettingsState
 import com.zeno.assistant.core.designsystem.GlassCard
 import com.zeno.assistant.core.designsystem.ZenoColors
 import com.zeno.assistant.core.update.UpdateUiState
+import com.zeno.assistant.core.voice.WakeWordForegroundService
 import kotlinx.coroutines.launch
 
 @Composable
@@ -87,10 +88,15 @@ fun SettingsScreen(
     val britishVoices by container.session.availableBritishVoices.collectAsState()
     val activeVoiceLabel by container.session.activeVoiceLabel.collectAsState()
     val updateState by container.updateManager.state.collectAsState()
+    val wakeRunning by WakeWordForegroundService.isRunning.collectAsState()
+    val wakeStatus by WakeWordForegroundService.statusText.collectAsState()
+    val installedModels by container.modelManager.installedFiles.collectAsState()
+    val modelDlState by container.modelManager.downloadState.collectAsState()
     val scope = rememberCoroutineScope()
 
     var apiKeyDraft by remember { mutableStateOf("") }
     var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
+    var cityDraft by remember(settings.defaultCity) { mutableStateOf(settings.defaultCity) }
     var updateUrlDraft by remember(settings.updateManifestUrl) { mutableStateOf(settings.updateManifestUrl) }
     var connectionStatus by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -406,7 +412,69 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Text(container.wakeWord.statusMessage, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Status: $wakeStatus · Phrases: \"Hey ZENO\", \"Hi ZENO\", \"ZENO\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (wakeRunning) ZenoColors.StatusLocal else ZenoColors.TextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (wakeRunning) {
+                                    container.wakeWord.stop()
+                                } else {
+                                    val micOk = hasPerm(context, Manifest.permission.RECORD_AUDIO)
+                                    if (micOk) container.wakeWord.start {}
+                                    else onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (wakeRunning) ZenoColors.StatusDanger else ZenoColors.AccentCyan,
+                                contentColor = ZenoColors.BackgroundDeep
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (wakeRunning) "Stop \"Hey ZENO\"" else "Start \"Hey ZENO\"")
+                        }
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Wake Word Sensitivity", style = MaterialTheme.typography.titleSmall, color = ZenoColors.TextPrimary)
+                            Text(
+                                "${(settings.wakeWordSensitivity * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZenoColors.AccentCyan
+                            )
+                        }
+                        Slider(
+                            value = settings.wakeWordSensitivity,
+                            onValueChange = { v -> scope.launch { container.preferences.setWakeWordSensitivity(v) } },
+                            valueRange = 0.1f..0.95f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = ZenoColors.AccentCyan,
+                                activeTrackColor = ZenoColors.AccentCyan,
+                                inactiveTrackColor = ZenoColors.AccentIndigo
+                            )
+                        )
+                    }
+                    OutlinedTextField(
+                        value = cityDraft,
+                        onValueChange = { cityDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Default City (Weather & Briefing)", color = ZenoColors.TextMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors()
+                    )
+                    OutlinedButton(
+                        onClick = { scope.launch { container.preferences.setDefaultCity(cityDraft) } },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Save City", color = ZenoColors.TextPrimary)
+                    }
 
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -480,6 +548,9 @@ fun SettingsScreen(
                     PermissionRow("Camera / Torch", cameraOk) {
                         onRequestPermissions(arrayOf(Manifest.permission.CAMERA))
                     }
+                    PermissionRow("Calendar (Dashboard & Briefing)", container.calendarProvider.hasPermission()) {
+                        onRequestPermissions(arrayOf(Manifest.permission.READ_CALENDAR))
+                    }
                     PermissionRow("Modify System Settings (Brightness)", writeSettingsOk) {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_WRITE_SETTINGS,
@@ -546,6 +617,79 @@ fun SettingsScreen(
                             color = ZenoColors.StatusLocal
                         )
                     }
+                }
+            }
+        }
+
+        // Phase 5: Offline AI Model Manager
+        item {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = ZenoColors.AccentViolet.copy(alpha = 0.4f)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "OFFLINE AI MODEL MANAGER · ${container.modelManager.totalStorageMb()} MB USED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZenoColors.AccentMagenta
+                    )
+                    Text(
+                        "Built-in offline intelligence is active immediately (math, units, memory Q&A, greetings). Download optional GGUF / Whisper weights here for future native llama.cpp inference:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    container.modelManager.catalog.forEach { spec ->
+                        val installed = spec.fileName in installedModels
+                        val downloadingThis = modelDlState.activeModelId == spec.id
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 10.dp,
+                            containerColor = ZenoColors.BackgroundElevated
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(spec.name, style = MaterialTheme.typography.titleSmall, color = ZenoColors.TextPrimary)
+                                        Text("${spec.sizeLabel} · ${spec.purpose}", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextMuted)
+                                    }
+                                    if (installed) {
+                                        OutlinedButton(
+                                            onClick = { container.modelManager.delete(spec) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Delete", style = MaterialTheme.typography.labelSmall, color = ZenoColors.StatusDanger)
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            enabled = modelDlState.activeModelId == null,
+                                            onClick = { scope.launch { container.modelManager.download(spec) } },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                if (downloadingThis) "${modelDlState.progressPercent}%" else "Download",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ZenoColors.AccentCyan
+                                            )
+                                        }
+                                    }
+                                }
+                                if (downloadingThis) {
+                                    LinearProgressIndicator(
+                                        progress = { modelDlState.progressPercent / 100f },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = ZenoColors.AccentCyan,
+                                        trackColor = ZenoColors.AccentIndigo
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(modelDlState.statusMessage, style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextSecondary)
                 }
             }
         }

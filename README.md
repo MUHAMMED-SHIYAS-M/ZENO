@@ -2,29 +2,18 @@
 
 Native Kotlin + Jetpack Compose AI assistant built for Samsung Android phones.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete architecture and phased roadmap.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete architecture and [docs/GITHUB_UPDATES.md](docs/GITHUB_UPDATES.md) for automated GitHub Releases OTA updates.
 
-## Status: Phase 0–3 Implemented (MVP + JARVIS Voice + Advanced Control)
+## Status: v0.4.0 — Phases 0–6 Implemented
 
-Implemented in this initial build:
-- **Design System:** Deep midnight navy (`#050B18`), electric cyan (`#00E5FF`), glassmorphic cards, animated voice-reactive ZENO Orb, and 5-tab navigation (Home, Chat, Memory, Automations, Settings).
-- **Voice Interface:** Android `SpeechRecognizer` (`en-IN` / `ml-IN` with live RMS orb reactivity) + Android `TextToSpeech` (with offline Malayalam voice pack check).
-- **Hybrid AI Router:**
-  - **Tier 0 (Offline Rules):** Sub-50ms deterministic parser supporting English & Manglish commands (open apps, torch, volume, brightness, alarms, timers, calls, SMS drafts, maps navigation, battery/device status, memory).
-  - **Tier 1 (Local LLM Slot):** Clean `LocalAiProvider` interface ready for Phase 5 `llama.cpp` / LiteRT integration (NDK `28.2` + CMake `3.22.1`).
-  - **Tier 2 (Cloud AI):** Gemini API REST client with native function calling generated from `ToolRegistry` and multi-turn tool result loops.
-- **Safety Gate & Advanced Control Foundation:** Typed `ZenoTool` contract with `LOW` / `MEDIUM` / `HIGH` / `CRITICAL` risk levels, spoken + visual confirmation cards for calls/SMS, OTP/card redactor, and Quick Settings Tile entry point.
-- **Persistence:** SQLite database with FTS-ready tables for Memory, Chat History, Activity Logs, and Automations; Android Keystore AES-GCM encrypted storage for the Gemini API key.
+- **Design & 3D AI Globe:** Official ZENO cosmic blue-violet theme, adaptive launcher icons, glassmorphic cards, offline WebGL 3D neural AI globe on Home & bottom-of-screen power/side-button overlay.
+- **Voice & JARVIS Profile:** British English male `en-GB` voice ranking, pitch/pace Voice Studio, Malayalam script auto-switch, and live `WakeWordForegroundService` (`"Hey ZENO"` VAD + Smart Power Profiles).
+- **Hybrid AI Router:** Tier 0 fast rules (EN/Malayalam/Manglish) → Tier 1 built-in `LocalIntentClassifier` (offline math, units, memory Q&A, greetings) + `LocalModelManager` (Qwen 2.5 / Gemma 3 / Whisper Tiny downloads) → Tier 2 Gemini API function calling.
+- **Advanced Control (2 flavors):**
+  - `standard`: Play-Protect-safe APK (no Accessibility/Notification Listener/`CALL_PHONE`/`REQUEST_INSTALL_PACKAGES`).
+  - `advanced`: Full Phase 3 `NotificationListenerService` + `AccessibilityService` + direct `CALL_PHONE` + in-app APK installer (install via USB/ADB).
+- **Dashboard, Memory & Scheduled Automations:** Live Open-Meteo weather (no key needed), Calendar next-event card, AI tier usage counters, proactive `briefing.now` command, Memory edit-in-place & JSON backup export, AlarmManager daily scheduled routines with boot re-arming, and automated GitHub Releases OTA updater.
 
-## Build & Install
-
-Open `d:\ZENO` in Android Studio and click **Run**, or build via CLI:
-
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-$env:ANDROID_HOME = "D:\Android\Sdk"
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-9.5.0-all\aca6g93cdtcf0oapcfka748qh\gradle-9.5.0\bin\gradle.bat" assembleDebug
-D:\Android\Sdk\platform-tools\adb.exe install -r app\build\outputs\apk\debug\app-debug.apk
-```
-
-You can also run `gradle wrapper` once if you want a local `gradlew.bat` checked into the repo.
+## Automated Releases (GitHub Actions)
+- **Standard Update Feed:** `https://github.com/MUHAMMED-SHIYAS-M/ZENO/releases/download/latest/version-standard.json`
+- **Advanced Update Feed:** `https://github.com/MUHAMMED-SHIYAS-M/ZENO/releases/download/latest/version-advanced.json`

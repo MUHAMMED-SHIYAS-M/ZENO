@@ -12,8 +12,8 @@ android {
         applicationId = "com.zeno.assistant"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -21,8 +21,27 @@ android {
         }
     }
 
+    signingConfigs {
+        // Optional persistent release/CI keystore (loaded from env vars when present in GitHub Actions)
+        val ksPath = System.getenv("ZENO_KEYSTORE_PATH")
+        if (!ksPath.isNullOrBlank()) {
+            create("zenoRelease") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("ZENO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ZENO_KEY_ALIAS")
+                keyPassword = System.getenv("ZENO_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            val persistent = signingConfigs.findByName("zenoRelease")
+            if (persistent != null) signingConfig = persistent
+        }
         release {
+            val persistent = signingConfigs.findByName("zenoRelease")
+            if (persistent != null) signingConfig = persistent
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -101,6 +101,12 @@ private fun ZenoRootScaffold(container: AppContainer) {
         if (prefs.autoCheckUpdates && prefs.updateManifestUrl.isNotBlank()) {
             container.updateManager.checkForUpdate(prefs.updateManifestUrl)
         }
+        // Ensure scheduled daily routines stay armed
+        container.database.refreshAll()
+        com.zeno.assistant.core.automation.AutomationScheduler.scheduleAll(
+            context,
+            container.database.automations.value
+        )
     }
 
     ZenoBackground {

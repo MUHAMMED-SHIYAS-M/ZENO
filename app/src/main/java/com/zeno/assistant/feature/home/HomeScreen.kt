@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
@@ -40,9 +42,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +58,7 @@ import com.zeno.assistant.BuildConfig
 import com.zeno.assistant.core.common.ActionStatus
 import com.zeno.assistant.core.common.AppContainer
 import com.zeno.assistant.core.common.ZenoOrbState
+import com.zeno.assistant.core.dashboard.WeatherSnapshot
 import com.zeno.assistant.core.designsystem.AiTierBadge
 import com.zeno.assistant.core.designsystem.ConfirmationCard
 import com.zeno.assistant.core.designsystem.GlassCard
@@ -66,22 +73,22 @@ import java.util.Locale
 
 private val quickCommands = if (BuildConfig.ADVANCED_SERVICES_ENABLED) {
     listOf(
+        "Briefing",
+        "Weather",
         "Read notifications",
         "Battery status",
         "Torch on",
-        "Torch off",
         "Quick settings",
-        "Open YouTube",
-        "What time is it"
+        "Open YouTube"
     )
 } else {
     listOf(
+        "Briefing",
+        "Weather",
         "Battery status",
         "Torch on",
-        "Torch off",
         "Volume 50%",
-        "Open YouTube",
-        "What time is it"
+        "Open YouTube"
     )
 }
 
@@ -103,6 +110,17 @@ fun HomeScreen(
     val memories by container.database.memories.collectAsState()
     val updateState by container.updateManager.state.collectAsState()
     val scope = rememberCoroutineScope()
+    var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
+    val nextEvent = remember(settings?.defaultCity, snapshot.batteryPercent) {
+        container.calendarProvider.nextEvents(limit = 1).firstOrNull()
+    }
+
+    LaunchedEffect(snapshot.isOnline, settings?.defaultCity) {
+        if (snapshot.isOnline) {
+            val city = settings?.defaultCity ?: "Kochi"
+            weather = container.weatherProvider.fetch(city).getOrNull()
+        }
+    }
 
     val onlineDot = if (snapshot.isOnline) ZenoColors.StatusCloud else ZenoColors.StatusLocal
     val modeLabel = when {
@@ -403,6 +421,45 @@ fun HomeScreen(
                     accent = if (snapshot.torchOn) ZenoColors.StatusWarning else ZenoColors.AccentBlueMuted,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    title = "Weather",
+                    value = weather?.let { "${it.temperatureC}°C" } ?: "—",
+                    subtitle = weather?.let { "${it.city} · ${it.condition}" }
+                        ?: if (snapshot.isOnline) "Tap Weather chip" else "Offline",
+                    icon = Icons.Rounded.Cloud,
+                    accent = ZenoColors.AccentCyan,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    title = "Next Event",
+                    value = nextEvent?.title?.take(16) ?: "Clear",
+                    subtitle = nextEvent?.displayTime
+                        ?: if (container.calendarProvider.hasPermission()) "No events in 48h" else "Grant Calendar in Settings",
+                    icon = Icons.Rounded.CalendarMonth,
+                    accent = ZenoColors.AccentViolet,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("AI USAGE", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextMuted)
+                    Text(
+                        text = "T0: ${settings?.usageTier0Count ?: 0}  ·  T1: ${settings?.usageTier1Count ?: 0}  ·  T2: ${settings?.usageTier2Count ?: 0}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZenoColors.AccentCyan
+                    )
+                }
             }
         }
 

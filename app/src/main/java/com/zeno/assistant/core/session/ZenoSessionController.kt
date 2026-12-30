@@ -150,6 +150,7 @@ class ZenoSessionController(
                 memories = relevantMemories
             )
             _lastTier.value = decision.tier
+            preferences.incrementTierUsage(decision.tier)
 
             var replyText = decision.replyText
             var spokenText = decision.replyText

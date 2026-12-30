@@ -194,6 +194,16 @@ class Tier0RuleEngine {
                 return ruleTool("device.global_action", mapOf("action" to "lock_screen"))
         }
 
+        // Phase 6: Briefing & live weather
+        if (Regex("\\b(briefing|daily summary|morning update|evening update|status report)\\b").containsMatchIn(lower)) {
+            return ruleTool("briefing.now", emptyMap())
+        }
+        Regex("(?:weather|temperature|forecast)(?:\\s+(?:in|at|for)\\s+(.+))?$", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val city = m.groupValues[1].trim().removeSuffix("?").trim()
+            val args = if (city.isNotEmpty()) mapOf("city" to city) else emptyMap()
+            return ruleTool("weather.current", args)
+        }
+
         return null
     }
 

@@ -3,20 +3,24 @@ package com.zeno.assistant.core.common
 import android.content.Context
 import com.zeno.assistant.core.ai.AiRouter
 import com.zeno.assistant.core.ai.GeminiCloudClient
-import com.zeno.assistant.core.ai.LocalAiStub
+import com.zeno.assistant.core.ai.LocalIntentClassifier
+import com.zeno.assistant.core.ai.LocalModelManager
 import com.zeno.assistant.core.ai.Tier0RuleEngine
 import com.zeno.assistant.core.control.ActionOrchestrator
 import com.zeno.assistant.core.control.DeviceInspector
 import com.zeno.assistant.core.control.ToolRegistry
 import com.zeno.assistant.core.control.buildAdvancedTools
 import com.zeno.assistant.core.control.buildBuiltInTools
+import com.zeno.assistant.core.control.buildPhase6Tools
+import com.zeno.assistant.core.dashboard.CalendarProvider
+import com.zeno.assistant.core.dashboard.WeatherProvider
 import com.zeno.assistant.core.database.ZenoDatabase
 import com.zeno.assistant.core.datastore.ZenoPreferences
 import com.zeno.assistant.core.session.ZenoSessionController
 import com.zeno.assistant.core.update.AppUpdateManager
 import com.zeno.assistant.core.voice.AndroidSpeechRecognizerProvider
 import com.zeno.assistant.core.voice.AndroidTtsProvider
-import com.zeno.assistant.core.voice.WakeWordStub
+import com.zeno.assistant.core.voice.AndroidWakeWordProvider
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -24,18 +28,23 @@ class AppContainer(context: Context) {
     val preferences = ZenoPreferences(appContext)
     val database = ZenoDatabase(appContext)
     val inspector = DeviceInspector(appContext)
+    val weatherProvider = WeatherProvider()
+    val calendarProvider = CalendarProvider(appContext)
 
     val stt = AndroidSpeechRecognizerProvider(appContext)
     val tts = AndroidTtsProvider(appContext)
-    val wakeWord = WakeWordStub()
+    val wakeWord = AndroidWakeWordProvider(appContext)
 
     val toolRegistry = ToolRegistry(
-        buildBuiltInTools(appContext, inspector, database) + buildAdvancedTools()
+        buildBuiltInTools(appContext, inspector, database) +
+            buildAdvancedTools() +
+            buildPhase6Tools(inspector, weatherProvider, calendarProvider, preferences, database)
     )
     val orchestrator = ActionOrchestrator(toolRegistry, database)
 
     val tier0Engine = Tier0RuleEngine()
-    val localAi = LocalAiStub()
+    val localAi = LocalIntentClassifier()
+    val modelManager = LocalModelManager(appContext)
     val geminiClient = GeminiCloudClient(toolRegistry)
     val aiRouter = AiRouter(tier0Engine, localAi, geminiClient, preferences, inspector)
 
