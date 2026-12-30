@@ -58,6 +58,7 @@ import com.zeno.assistant.BuildConfig
 import com.zeno.assistant.core.common.ActionStatus
 import com.zeno.assistant.core.common.AppContainer
 import com.zeno.assistant.core.common.ZenoOrbState
+import com.zeno.assistant.core.dashboard.NewsHeadline
 import com.zeno.assistant.core.dashboard.WeatherSnapshot
 import com.zeno.assistant.core.designsystem.AiTierBadge
 import com.zeno.assistant.core.designsystem.ConfirmationCard
@@ -75,20 +76,20 @@ private val quickCommands = if (BuildConfig.ADVANCED_SERVICES_ENABLED) {
     listOf(
         "Briefing",
         "Weather",
+        "News",
         "Read notifications",
         "Battery status",
         "Torch on",
-        "Quick settings",
-        "Open YouTube"
+        "Quick settings"
     )
 } else {
     listOf(
         "Briefing",
         "Weather",
+        "News",
         "Battery status",
         "Torch on",
-        "Volume 50%",
-        "Open YouTube"
+        "Volume 50%"
     )
 }
 
@@ -111,6 +112,7 @@ fun HomeScreen(
     val updateState by container.updateManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
+    var headlines by remember { mutableStateOf<List<NewsHeadline>>(emptyList()) }
     val nextEvent = remember(settings?.defaultCity, snapshot.batteryPercent) {
         container.calendarProvider.nextEvents(limit = 1).firstOrNull()
     }
@@ -119,6 +121,7 @@ fun HomeScreen(
         if (snapshot.isOnline) {
             val city = settings?.defaultCity ?: "Kochi"
             weather = container.weatherProvider.fetch(city).getOrNull()
+            headlines = container.newsProvider.fetchHeadlines(limit = 3).getOrDefault(emptyList())
         }
     }
 
@@ -459,6 +462,27 @@ fun HomeScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = ZenoColors.AccentCyan
                     )
+                }
+            }
+            if (headlines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = 12.dp,
+                    onClick = { container.session.submitCommand("news", fromVoice = false) }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("TOP HEADLINES", style = MaterialTheme.typography.labelSmall, color = ZenoColors.AccentMagenta)
+                        headlines.take(3).forEach { h ->
+                            Text(
+                                text = "• ${h.title}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ZenoColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

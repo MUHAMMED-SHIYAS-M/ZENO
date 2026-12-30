@@ -11,8 +11,10 @@ import com.zeno.assistant.core.control.DeviceInspector
 import com.zeno.assistant.core.control.ToolRegistry
 import com.zeno.assistant.core.control.buildAdvancedTools
 import com.zeno.assistant.core.control.buildBuiltInTools
+import com.zeno.assistant.core.control.buildExtraDeviceTools
 import com.zeno.assistant.core.control.buildPhase6Tools
 import com.zeno.assistant.core.dashboard.CalendarProvider
+import com.zeno.assistant.core.dashboard.NewsProvider
 import com.zeno.assistant.core.dashboard.WeatherProvider
 import com.zeno.assistant.core.database.ZenoDatabase
 import com.zeno.assistant.core.datastore.ZenoPreferences
@@ -29,6 +31,7 @@ class AppContainer(context: Context) {
     val database = ZenoDatabase(appContext)
     val inspector = DeviceInspector(appContext)
     val weatherProvider = WeatherProvider()
+    val newsProvider = NewsProvider()
     val calendarProvider = CalendarProvider(appContext)
 
     val stt = AndroidSpeechRecognizerProvider(appContext)
@@ -38,7 +41,8 @@ class AppContainer(context: Context) {
     val toolRegistry = ToolRegistry(
         buildBuiltInTools(appContext, inspector, database) +
             buildAdvancedTools() +
-            buildPhase6Tools(inspector, weatherProvider, calendarProvider, preferences, database)
+            buildPhase6Tools(inspector, weatherProvider, calendarProvider, preferences, database) +
+            buildExtraDeviceTools(appContext, newsProvider)
     )
     val orchestrator = ActionOrchestrator(toolRegistry, database)
 

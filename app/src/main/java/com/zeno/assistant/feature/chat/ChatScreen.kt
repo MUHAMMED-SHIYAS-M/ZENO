@@ -1,5 +1,7 @@
 package com.zeno.assistant.feature.chat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
@@ -41,9 +44,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.zeno.assistant.core.common.AppContainer
+import com.zeno.assistant.core.common.LanguageMode
 import com.zeno.assistant.core.common.MessageRole
 import com.zeno.assistant.core.common.ZenoOrbState
 import com.zeno.assistant.core.designsystem.AiTierBadge
@@ -58,6 +63,7 @@ fun ChatScreen(
     container: AppContainer,
     onRequestMicAndListen: () -> Unit
 ) {
+    val context = LocalContext.current
     val messages by container.database.messages.collectAsState()
     val pending by container.session.pendingConfirmation.collectAsState()
     val orbState by container.session.orbState.collectAsState()
@@ -65,6 +71,24 @@ fun ChatScreen(
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    val docPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val snippet = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                    reader.readText().take(6000)
+                }.orEmpty()
+            }.getOrDefault("")
+            if (snippet.isNotBlank()) {
+                container.session.submitCommand(
+                    "Summarize this document concisely:\n\n$snippet",
+                    fromVoice = false
+                )
+            }
+        }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -94,8 +118,28 @@ fun ChatScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(
                     label = settings?.languageMode?.label?.take(4)?.uppercase() ?: "AUTO",
-                    dotColor = ZenoColors.AccentCyan
+                    dotColor = ZenoColors.AccentCyan,
+                    onClick = {
+                        val current = settings?.languageMode ?: LanguageMode.AUTO
+                        val next = when (current) {
+                            LanguageMode.AUTO -> LanguageMode.EN_IN
+                            LanguageMode.EN_IN -> LanguageMode.ML_IN
+                            LanguageMode.ML_IN -> LanguageMode.AUTO
+                        }
+                        scope.launch { container.preferences.setLanguageMode(next) }
+                    }
                 )
+                IconButton(
+                    onClick = {
+                        docPickerLauncher.launch(arrayOf("text/*", "application/json", "application/xml"))
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AttachFile,
+                        contentDescription = "Summarize document",
+                        tint = ZenoColors.AccentCyan
+                    )
+                }
                 IconButton(onClick = { scope.launch { container.database.clearMessages() } }) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,

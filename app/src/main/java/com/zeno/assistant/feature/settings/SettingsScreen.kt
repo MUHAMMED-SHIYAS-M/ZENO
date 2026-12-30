@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
@@ -33,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -97,6 +99,7 @@ fun SettingsScreen(
     var apiKeyDraft by remember { mutableStateOf("") }
     var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var cityDraft by remember(settings.defaultCity) { mutableStateOf(settings.defaultCity) }
+    var denylistDraft by remember { mutableStateOf("") }
     var updateUrlDraft by remember(settings.updateManifestUrl) { mutableStateOf(settings.updateManifestUrl) }
     var connectionStatus by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -504,6 +507,12 @@ fun SettingsScreen(
                         onChange = { scope.launch { container.preferences.setSpeakReplies(it) } }
                     )
                     SettingSwitchRow(
+                        title = "Follow-up listening",
+                        subtitle = "Keep listening briefly for follow-up questions without re-triggering",
+                        checked = settings.followUpListening,
+                        onChange = { scope.launch { container.preferences.setFollowUpListening(it) } }
+                    )
+                    SettingSwitchRow(
                         title = "Redact OTPs & cards before Cloud AI",
                         subtitle = "Mask codes and card numbers before sending to Gemini",
                         checked = settings.privacyRedactCloud,
@@ -817,17 +826,118 @@ fun SettingsScreen(
             }
         }
 
-        // Sensitive App Denylist summary
+        // Samsung One UI Hardening Wizard
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "SAMSUNG ONE UI SETUP WIZARD",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZenoColors.AccentCyan
+                    )
+                    Text(
+                        "Quick shortcuts to keep ZENO responsive on Samsung phones:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { ServiceHealthUtils.openDefaultAssistantSettings(context) },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Default Assistant", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextPrimary) }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Unrestricted Battery", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextPrimary) }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Side Button Settings", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextPrimary) }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("TTS Voice Packs", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextPrimary) }
+                    }
+                    Text(
+                        "Tip: On One UI go to Advanced features → Side button → Press and hold → Digital assistant, and add ZENO to Never auto sleeping apps.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZenoColors.TextMuted
+                    )
+                }
+            }
+        }
+
+        // Sensitive App Denylist editor
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("SENSITIVE APP DENYLIST", style = MaterialTheme.typography.labelSmall, color = ZenoColors.AccentCyan)
                     Text(
                         "NotificationListener & AccessibilityService automatically block and ignore these apps:",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    settings.denylistedPackages.forEach { pkg ->
-                        Text("• $pkg", style = MaterialTheme.typography.labelSmall, color = ZenoColors.TextSecondary)
+                    settings.denylistedPackages.sorted().forEach { pkg ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                pkg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZenoColors.TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { scope.launch { container.preferences.removeDenylistedPackage(pkg) } },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove",
+                                    tint = ZenoColors.StatusDanger,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = denylistDraft,
+                            onValueChange = { denylistDraft = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Package name (e.g. com.bank.app)", color = ZenoColors.TextMuted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors()
+                        )
+                        Button(
+                            onClick = {
+                                if (denylistDraft.isNotBlank()) {
+                                    scope.launch { container.preferences.addDenylistedPackage(denylistDraft) }
+                                    denylistDraft = ""
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ZenoColors.AccentCyan,
+                                contentColor = ZenoColors.BackgroundDeep
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Add")
+                        }
                     }
                 }
             }

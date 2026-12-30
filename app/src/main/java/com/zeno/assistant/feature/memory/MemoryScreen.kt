@@ -1,5 +1,6 @@
 package com.zeno.assistant.feature.memory
 
+import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -52,9 +55,12 @@ import androidx.compose.ui.unit.dp
 import com.zeno.assistant.core.common.AppContainer
 import com.zeno.assistant.core.common.MemoryCategory
 import com.zeno.assistant.core.common.MemoryItem
+import com.zeno.assistant.core.control.BiometricGate
 import com.zeno.assistant.core.designsystem.GlassCard
 import com.zeno.assistant.core.designsystem.ZenoColors
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Composable
 fun MemoryScreen(container: AppContainer) {
@@ -64,6 +70,8 @@ fun MemoryScreen(container: AppContainer) {
     var selectedCategory by remember { mutableStateOf<MemoryCategory?>(null) }
     var editingMemory by remember { mutableStateOf<MemoryItem?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val filtered = allMemories.filter { item ->
@@ -104,21 +112,29 @@ fun MemoryScreen(container: AppContainer) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                IconButton(
-                    onClick = {
-                        val exported = allMemories.joinToString(",\n") { m ->
-                            "  {\"category\":\"${m.category.name}\",\"key\":\"${m.key.replace("\"", "'")}\",\"content\":\"${m.content.replace("\"", "'")}\",\"pinned\":${m.pinned}}"
-                        }
-                        val payload = "[\n$exported\n]"
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_SUBJECT, "ZENO Memory Backup")
-                            putExtra(Intent.EXTRA_TEXT, payload)
-                        }
-                        context.startActivity(Intent.createChooser(share, "Export ZENO Memory"))
+                Row {
+                    IconButton(onClick = { showImportDialog = true }) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = "Import backup", tint = ZenoColors.AccentCyan)
                     }
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Export backup", tint = ZenoColors.AccentCyan)
+                    IconButton(
+                        onClick = {
+                            val exported = allMemories.joinToString(",\n") { m ->
+                                "  {\"category\":\"${m.category.name}\",\"key\":\"${m.key.replace("\"", "'")}\",\"content\":\"${m.content.replace("\"", "'")}\",\"pinned\":${m.pinned}}"
+                            }
+                            val payload = "[\n$exported\n]"
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "ZENO Memory Backup")
+                                putExtra(Intent.EXTRA_TEXT, payload)
+                            }
+                            context.startActivity(Intent.createChooser(share, "Export ZENO Memory"))
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Export backup", tint = ZenoColors.AccentCyan)
+                    }
+                    IconButton(onClick = { showClearConfirm = true }) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear all memories", tint = ZenoColors.StatusDanger)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -272,6 +288,119 @@ fun MemoryScreen(container: AppContainer) {
             }
         )
     }
+
+    if (showImportDialog) {
+        ImportMemoryDialog(
+            onDismiss = { showImportDialog = false },
+            onImport = { jsonText ->
+                scope.launch {
+                    val parser = Json { ignoreUnknownKeys = true }
+                    runCatching {
+                        parser.decodeFromString<List<ImportedMemoryDto>>(jsonText)
+                    }.getOrNull()?.forEach { dto ->
+                        val cat = runCatching { MemoryCategory.valueOf(dto.category.uppercase()) }
+                            .getOrDefault(MemoryCategory.FACT)
+                        container.database.upsertMemory(
+                            MemoryItem(
+                                category = cat,
+                                key = dto.key,
+                                content = dto.content,
+                                pinned = dto.pinned
+                            )
+                        )
+                    }
+                }
+                showImportDialog = false
+            }
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = ZenoColors.BackgroundElevated,
+            title = { Text("Clear All Memories?", color = ZenoColors.StatusDanger) },
+            text = {
+                Text(
+                    "This permanently deletes every saved ZENO memory. Biometric / device lock verification is required.",
+                    color = ZenoColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        val act = context as? Activity
+                        if (act != null) {
+                            BiometricGate.authenticate(
+                                activity = act,
+                                title = "Confirm Clear Memory",
+                                subtitle = "Authenticate to erase all ZENO memories",
+                                onSuccess = { scope.launch { container.database.clearAllMemories() } },
+                                onError = {}
+                            )
+                        } else {
+                            scope.launch { container.database.clearAllMemories() }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ZenoColors.StatusDanger)
+                ) {
+                    Text("Verify & Clear")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel", color = ZenoColors.TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Serializable
+private data class ImportedMemoryDto(
+    val category: String = "FACT",
+    val key: String = "",
+    val content: String = "",
+    val pinned: Boolean = false
+)
+
+@Composable
+private fun ImportMemoryDialog(
+    onDismiss: () -> Unit,
+    onImport: (String) -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ZenoColors.BackgroundElevated,
+        title = { Text("Import Memory JSON", color = ZenoColors.TextPrimary) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Paste exported JSON array") },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (text.isNotBlank()) onImport(text) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ZenoColors.AccentCyan,
+                    contentColor = ZenoColors.BackgroundDeep
+                )
+            ) {
+                Text("Import")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = ZenoColors.TextSecondary)
+            }
+        }
+    )
 }
 
 @Composable

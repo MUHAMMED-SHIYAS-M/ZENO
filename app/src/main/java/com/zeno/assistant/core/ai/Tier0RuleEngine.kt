@@ -204,6 +204,45 @@ class Tier0RuleEngine {
             return ruleTool("weather.current", args)
         }
 
+        // Media playback controls
+        when {
+            Regex("\\b(pause music|pause media|pause playback|stop music)\\b").containsMatchIn(lower) ->
+                return ruleTool("media.control", mapOf("action" to "pause"))
+            Regex("\\b(play music|resume music|resume playback)\\b").containsMatchIn(lower) ->
+                return ruleTool("media.control", mapOf("action" to "play"))
+            Regex("\\b(next song|next track|skip song|skip track)\\b").containsMatchIn(lower) ->
+                return ruleTool("media.control", mapOf("action" to "next"))
+            Regex("\\b(previous song|previous track|last song)\\b").containsMatchIn(lower) ->
+                return ruleTool("media.control", mapOf("action" to "previous"))
+        }
+
+        // Connectivity / Settings quick panels
+        when {
+            Regex("\\b(wifi|wi-fi)\\s+(?:settings|panel)\\b").containsMatchIn(lower) ->
+                return ruleTool("device.panel", mapOf("panel" to "wifi"))
+            Regex("\\b(internet|mobile data|network)\\s+(?:settings|panel)\\b").containsMatchIn(lower) ->
+                return ruleTool("device.panel", mapOf("panel" to "internet"))
+            Regex("\\b(bluetooth|bt)\\s+(?:settings|panel)\\b").containsMatchIn(lower) ->
+                return ruleTool("device.panel", mapOf("panel" to "bluetooth"))
+        }
+
+        // Calendar event / reminder
+        Regex("^(?:remind me to|add event|schedule|create reminder)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val title = m.groupValues[1].trim()
+            if (title.isNotEmpty()) return ruleTool("calendar.add_event", mapOf("title" to title))
+        }
+
+        // Web search
+        Regex("^(?:search for|google|look up|search)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotEmpty()) return ruleTool("web.search", mapOf("query" to q))
+        }
+
+        // News headlines
+        if (Regex("\\b(news|headlines|top stories|latest news)\\b").containsMatchIn(lower)) {
+            return ruleTool("news.headlines", emptyMap())
+        }
+
         return null
     }
 

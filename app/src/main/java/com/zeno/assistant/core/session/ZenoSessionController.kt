@@ -211,7 +211,8 @@ class ZenoSessionController(
                 text = spokenText.ifBlank { replyText },
                 localeTag = langTag,
                 shouldSpeak = settings.speakReplies && fromVoice,
-                allowFollowUp = false
+                allowFollowUp = settings.followUpListening && fromVoice &&
+                    (replyText.trimEnd().endsWith("?") || decision.toolCalls.isEmpty())
             )
         }
     }
